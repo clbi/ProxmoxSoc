@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/rules"
@@ -25,6 +26,14 @@ type Detector struct {
 
 	mu     sync.Mutex
 	engine *rules.Engine
+	rules  []*rules.Rule
+}
+
+// Rules returns the loaded rules, including disabled ones.
+func (d *Detector) Rules() []*rules.Rule {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.rules
 }
 
 // SetRules replaces the rule set. State for thresholds starts over;
@@ -33,6 +42,7 @@ func (d *Detector) SetRules(rs []*rules.Rule) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.engine = rules.NewEngine(rs, d.Alerts)
+	d.rules = rs
 }
 
 // Insert implements the ingest Sink.
@@ -45,6 +55,7 @@ func (d *Detector) Insert(ctx context.Context, events []event.Event) error {
 	if d.engine == nil {
 		return nil
 	}
+	var muted map[string]time.Time
 	for _, ev := range events {
 		alerts, err := d.engine.Evaluate(ev)
 		if err != nil {
@@ -57,6 +68,14 @@ func (d *Detector) Insert(ctx context.Context, events []event.Event) error {
 				continue
 			}
 			d.Log.Info("alert", "id", id, "rule", a.RuleID, "severity", a.Severity, "title", a.Title)
+			if muted == nil {
+				if muted, err = d.Alerts.Muted(ctx, time.Now()); err != nil {
+					d.Log.Error("read muted rules", "err", err)
+				}
+			}
+			if _, ok := muted[a.RuleID]; ok {
+				continue
+			}
 			d.Notify.Notify(Stored{ID: id, Status: StatusOpen, Alert: a})
 		}
 	}

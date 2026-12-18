@@ -1,0 +1,20 @@
+{{define "content"}}
+<h1>Regler</h1>
+<p class="muted">Reglerna läses från regelkatalogen och ändras i det privata regelrepot. Här kan du testa dem mot historiken och tysta push för en regel tillfälligt.</p>
+{{if .Rules}}
+<table>
+  <thead><tr><th>Nivå</th><th>Regel</th><th>Typ</th><th class="num">Larm 7 d</th><th>Status</th></tr></thead>
+  <tbody>
+  {{range .Rules}}
+  <tr {{if .Disabled}}class="silent"{{end}}>
+    <td><span class="badge {{sevclass .Severity}}">{{.Severity}}</span></td>
+    <td><a href="/rules/{{.ID}}">{{.ID}}</a><div class="muted small">{{.Title}}</div></td>
+    <td>{{.Kind}}</td>
+    <td class="num">{{.Alerts7d}}</td>
+    <td>{{if .Disabled}}avstängd{{else if not .MutedUntil.IsZero}}<span class="badge warn">tystad</span>{{else}}på{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">Inga regler laddade. Lägg regler i regelkatalogen och kör <code>systemctl reload socd</code>.</p>{{end}}
+{{end}}

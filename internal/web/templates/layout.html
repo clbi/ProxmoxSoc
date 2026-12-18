@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>socd</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+{{if ne .Page "login"}}
+<header>
+  <a class="brand" href="/">socd</a>
+  <nav>
+    <a href="/" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Översikt</a>
+    <a href="/alerts" {{if or (eq .Page "alerts") (eq .Page "alert")}}aria-current="page"{{end}}>Larm</a>
+    <a href="/rules" {{if or (eq .Page "rules") (eq .Page "rule")}}aria-current="page"{{end}}>Regler</a>
+    <a href="/search" {{if eq .Page "search"}}aria-current="page"{{end}}>Sök</a>
+  </nav>
+  <form method="post" action="/logout"><button class="link">Logga ut</button></form>
+</header>
+{{end}}
+<main>
+{{template "content" .}}
+</main>
+</body>
+</html>

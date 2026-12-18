@@ -1,0 +1,347 @@
+package web
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/event"
+	"github.com/clbi/proxmoxsoc/internal/rules"
+	"github.com/clbi/proxmoxsoc/internal/store"
+)
+
+const testPassword = "correct horse battery"
+
+type env struct {
+	srv    *Server
+	ts     *httptest.Server
+	alerts *alert.Store
+	events *store.Store
+	audit  []event.Event
+	mu     sync.Mutex
+}
+
+func setup(t *testing.T) *env {
+	t.Helper()
+	dir := t.TempDir()
+	hash, err := HashPassword(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pwFile := filepath.Join(dir, "web-password")
+	os.WriteFile(pwFile, []byte(hash), 0o600)
+
+	events, _ := store.Open(dir)
+	t.Cleanup(func() { events.Close() })
+	alerts, _ := alert.OpenStore(dir)
+	t.Cleanup(func() { alerts.Close() })
+	rs, err := rules.LoadDir("../../testdata/rules")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e := &env{alerts: alerts, events: events}
+	srv, err := New(Config{
+		Events: events, Alerts: alerts, Rules: func() []*rules.Rule { return rs },
+		PasswordFile: pwFile, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		AuditEvent: func(ev event.Event) { e.mu.Lock(); e.audit = append(e.audit, ev); e.mu.Unlock() },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv = srv
+	e.ts = httptest.NewTLSServer(srv)
+	t.Cleanup(e.ts.Close)
+
+	now := time.Now()
+	var evs []event.Event
+	for i := 0; i < 6; i++ {
+		evs = append(evs, event.Event{Host: "pve", App: "sshd", Received: now.Add(-time.Hour), Timestamp: now.Add(-time.Hour),
+			Message: "Failed password for root from 203.0.113.7 port 22 ssh2"})
+	}
+	evs = append(evs, event.Event{Host: "caddy", App: "caddy", Received: now.Add(-3 * time.Hour), Timestamp: now.Add(-3 * time.Hour), Message: "<b>hello</b>"})
+	events.Insert(context.Background(), evs)
+	alerts.Add(context.Background(), rules.Alert{RuleID: "ssh-bruteforce", Title: "SSH <script>x</script>", Severity: rules.High,
+		Time: now.Add(-time.Hour), Count: 5, Fields: map[string]string{"host": "pve", "src_ip": "203.0.113.7"}, Samples: []string{"Failed password"}})
+	return e
+}
+
+// client returns an HTTP client with a cookie jar that does not follow
+// redirects.
+func (e *env) client() *http.Client {
+	c := e.ts.Client()
+	jar := &cookieJar{}
+	c.Jar = jar
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return c
+}
+
+type cookieJar struct {
+	mu      sync.Mutex
+	cookies []*http.Cookie
+}
+
+func (j *cookieJar) SetCookies(_ *url.URL, cs []*http.Cookie) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, c := range cs {
+		kept := j.cookies[:0]
+		for _, old := range j.cookies {
+			if old.Name != c.Name {
+				kept = append(kept, old)
+			}
+		}
+		j.cookies = kept
+		if c.MaxAge >= 0 {
+			j.cookies = append(j.cookies, c)
+		}
+	}
+}
+
+func (j *cookieJar) Cookies(*url.URL) []*http.Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]*http.Cookie(nil), j.cookies...)
+}
+
+func (e *env) post(t *testing.T, c *http.Client, path string, form url.Values) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, e.ts.URL+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", e.ts.URL)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func (e *env) get(t *testing.T, c *http.Client, path string) (int, string) {
+	t.Helper()
+	resp, err := c.Get(e.ts.URL + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func (e *env) login(t *testing.T) *http.Client {
+	t.Helper()
+	c := e.client()
+	resp := e.post(t, c, "/login", url.Values{"password": {testPassword}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/" {
+		t.Fatalf("login: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	return c
+}
+
+func TestRequiresLogin(t *testing.T) {
+	e := setup(t)
+	c := e.client()
+	for _, p := range []string{"/", "/alerts", "/alerts/1", "/rules", "/rules/ssh-bruteforce", "/search"} {
+		resp, err := c.Get(e.ts.URL + p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/login" {
+			t.Errorf("%s: %d %q", p, resp.StatusCode, resp.Header.Get("Location"))
+		}
+	}
+	if code, _ := e.get(t, c, "/static/style.css"); code != 200 {
+		t.Errorf("static: %d", code)
+	}
+}
+
+func TestLoginFailureAndAudit(t *testing.T) {
+	e := setup(t)
+	c := e.client()
+	resp := e.post(t, c, "/login", url.Values{"password": {"wrong"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("wrong password: %d", resp.StatusCode)
+	}
+	if len(c.Jar.Cookies(nil)) != 0 {
+		t.Error("cookie set on failed login")
+	}
+	e.login(t)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.audit) != 2 || !strings.Contains(e.audit[0].Message, "login failed") ||
+		!strings.Contains(e.audit[1].Message, "login succeeded") || e.audit[0].App != "socd-web" {
+		t.Errorf("audit = %+v", e.audit)
+	}
+}
+
+func TestLockout(t *testing.T) {
+	a := &auth{hashFile: "/nonexistent", key: []byte("k")}
+	now := time.Now()
+	for i := 0; i < maxFailures; i++ {
+		a.check("x", now)
+	}
+	if ok, locked := a.check("x", now.Add(time.Second)); ok || !locked.After(now) {
+		t.Errorf("not locked: %v %v", ok, locked)
+	}
+}
+
+func TestSessionTampering(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	jar := c.Jar.(*cookieJar)
+	v := []byte(jar.cookies[0].Value)
+	v[2] ^= 1
+	jar.cookies[0].Value = string(v)
+	resp, _ := c.Get(e.ts.URL + "/")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("tampered cookie accepted: %d", resp.StatusCode)
+	}
+	if a := (&auth{key: []byte("k")}); a.valid(&http.Request{Header: http.Header{"Cookie": {sessionCookie + "=AAAA"}}}, time.Now()) {
+		t.Error("garbage cookie accepted")
+	}
+}
+
+func TestPagesRenderAndEscape(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	checks := map[string][]string{
+		"/":                              {"Översikt", "<rect", "pve", "caddy", "tyst"},
+		"/alerts":                        {"SSH &lt;script&gt;x&lt;/script&gt;", "Kvittera"},
+		"/alerts/1":                      {"203.0.113.7", "Failed password"},
+		"/rules":                         {"ssh-bruteforce", "5 st inom 2m0s"},
+		"/rules/ssh-bruteforce?test=24h": {"1 larm", "7 händelser"},
+		"/search?q=hello":                {"&lt;b&gt;hello&lt;/b&gt;"},
+		"/search?q=%22unbalanced":        {"class=\"error\""},
+	}
+	for path, wants := range checks {
+		code, body := e.get(t, c, path)
+		if code != 200 {
+			t.Errorf("%s: status %d", path, code)
+			continue
+		}
+		for _, w := range wants {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s: missing %q", path, w)
+			}
+		}
+		if strings.Contains(body, "<script>") {
+			t.Errorf("%s: unescaped script", path)
+		}
+	}
+	if code, _ := e.get(t, c, "/alerts/999"); code != 404 {
+		t.Errorf("missing alert: %d", code)
+	}
+	if code, _ := e.get(t, c, "/rules/nope"); code != 404 {
+		t.Errorf("missing rule: %d", code)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	e := setup(t)
+	resp, err := e.client().Get(e.ts.URL + "/login")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'none'") ||
+		resp.Header.Get("X-Frame-Options") != "DENY" ||
+		resp.Header.Get("Referrer-Policy") != "same-origin" {
+		t.Errorf("headers = %v", resp.Header)
+	}
+}
+
+func TestCrossOriginPostRejected(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	for _, origin := range []string{"", "null", "https://evil.example"} {
+		req, _ := http.NewRequest(http.MethodPost, e.ts.URL+"/alerts/1/status", strings.NewReader("status=closed"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		resp, _ := c.Do(req)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("origin %q: %d", origin, resp.StatusCode)
+		}
+	}
+	a, _ := e.alerts.Get(context.Background(), 1)
+	if a.Status != alert.StatusOpen {
+		t.Error("status changed by cross-origin post")
+	}
+}
+
+func TestAlertStatusAndMute(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	ctx := context.Background()
+
+	resp := e.post(t, c, "/alerts/1/status", url.Values{"status": {"acked"}})
+	resp.Body.Close()
+	if a, _ := e.alerts.Get(ctx, 1); a.Status != alert.StatusAcked {
+		t.Errorf("status = %s", a.Status)
+	}
+	resp = e.post(t, c, "/alerts/1/status", url.Values{"status": {"bogus"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("bogus status: %d", resp.StatusCode)
+	}
+
+	resp = e.post(t, c, "/rules/ssh-bruteforce/mute", url.Values{"hours": {"24"}})
+	resp.Body.Close()
+	m, _ := e.alerts.Muted(ctx, time.Now())
+	if _, ok := m["ssh-bruteforce"]; !ok {
+		t.Error("not muted")
+	}
+	if _, body := e.get(t, c, "/rules"); !strings.Contains(body, "tystad") {
+		t.Error("rules page does not show mute")
+	}
+	resp = e.post(t, c, "/rules/ssh-bruteforce/mute", url.Values{"hours": {"0"}})
+	resp.Body.Close()
+	m, _ = e.alerts.Muted(ctx, time.Now())
+	if len(m) != 0 {
+		t.Error("not unmuted")
+	}
+	resp = e.post(t, c, "/rules/ssh-bruteforce/mute", url.Values{"hours": {"99999"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("huge mute: %d", resp.StatusCode)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	resp := e.post(t, c, "/logout", nil)
+	resp.Body.Close()
+	resp, _ = c.Get(e.ts.URL + "/")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("still logged in: %d", resp.StatusCode)
+	}
+}
+
+func TestNoPasswordFile(t *testing.T) {
+	if _, err := New(Config{PasswordFile: filepath.Join(t.TempDir(), "missing")}); err == nil {
+		t.Error("started without password file")
+	}
+}
+
+func TestShortPassword(t *testing.T) {
+	if _, err := HashPassword("short"); err == nil {
+		t.Error("short password accepted")
+	}
+}

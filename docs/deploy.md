@@ -111,6 +111,29 @@ Kontrollera med `socd search -since 10m -host <UDR:ns namn>`, eller sök utan `-
 
 Reglerna ligger i ett eget, privat repo och kopieras till `/etc/socd/rules` i containern. Läs in dem på nytt med `systemctl reload socd`. Formatet och hur du kopplar in Home Assistant står i [rules.md](rules.md).
 
+## 7. Webbgränssnittet
+
+socd har ett webbgränssnitt på `https://<socd>:8443` med översikt, larm, regler och sök. Det använder samma certifikat som syslog-mottagningen och startar bara om det finns ett lösenord:
+
+```sh
+pct exec <ctid> -- sh -c 'socd web-passwd && chgrp socd /etc/socd/web-password'
+pct exec <ctid> -- systemctl restart socd
+```
+
+Lägg till `ca.crt` från `/root/socd-pki` som betrodd CA i webbläsaren, så slipper du certifikatvarningen.
+
+- **Översikt:** öppna larm per nivå, händelser per timme och källor. Källor som inte skickat något på en timme markeras som tysta.
+- **Larm:** kvittera, stäng eller öppna igen. Varje larm visar händelserna från samma värd runt larmtiden.
+- **Regler:** villkor, antal larm de senaste 7 dygnen, test mot historiken, och möjlighet att tysta push för en regel i 1 timme till 1 vecka.
+- **Sök:** fritext med FTS5, filtrerat på värd och app.
+
+Säkerhet:
+- Bara HTTPS, och sessionskakan är `Secure`, `HttpOnly` och `SameSite=Strict`.
+- POST-anrop från andra ursprung nekas, och CSP stänger av all JavaScript.
+- Efter 5 felaktiga lösenord inom 15 minuter låses inloggningen i 5 minuter.
+- Varje inloggningsförsök blir en händelse med `app: socd-web`, så att regler kan larma på dem.
+- Gränssnittet ska bara nås från det lokala nätet. Det ska aldrig exponeras via Caddy eller portforward.
+
 ## Söka
 
 ```sh

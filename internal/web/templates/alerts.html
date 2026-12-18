@@ -1,0 +1,34 @@
+{{define "content"}}
+<h1>Larm</h1>
+<nav class="tabs">
+  <a href="/alerts?status=open" {{if eq .Status "open"}}aria-current="page"{{end}}>Öppna</a>
+  <a href="/alerts?status=acked" {{if eq .Status "acked"}}aria-current="page"{{end}}>Kvitterade</a>
+  <a href="/alerts?status=closed" {{if eq .Status "closed"}}aria-current="page"{{end}}>Stängda</a>
+  <a href="/alerts?status=all" {{if eq .Status "all"}}aria-current="page"{{end}}>Alla</a>
+</nav>
+{{if .Alerts}}
+<table>
+  <thead><tr><th>Tid</th><th>Nivå</th><th>Larm</th><th>Regel</th><th class="num">Antal</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {{range .Alerts}}
+  <tr>
+    <td class="nowrap">{{ts .Time}}</td>
+    <td><span class="badge {{sevclass .Severity}}">{{.Severity}}</span></td>
+    <td><a href="/alerts/{{.ID}}">{{.Title}}</a></td>
+    <td><a href="/rules/{{.RuleID}}">{{.RuleID}}</a></td>
+    <td class="num">{{.Count}}</td>
+    <td>{{.Status}}</td>
+    <td class="nowrap">
+      {{if eq .Status "open"}}
+      <form method="post" action="/alerts/{{.ID}}/status" class="inline">
+        <input type="hidden" name="status" value="acked"><input type="hidden" name="back" value="list">
+        <button>Kvittera</button>
+      </form>
+      {{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="muted">Inga larm här.</p>{{end}}
+{{end}}

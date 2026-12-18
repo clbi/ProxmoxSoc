@@ -1,0 +1,40 @@
+{{define "content"}}
+{{with .Alert}}
+<p><a href="/alerts">← Larm</a></p>
+<h1><span class="badge {{sevclass .Severity}}">{{.Severity}}</span> {{.Title}}</h1>
+<dl class="meta">
+  <dt>Tid</dt><dd>{{ts .Time}} ({{ago .Time}})</dd>
+  <dt>Regel</dt><dd><a href="/rules/{{.RuleID}}">{{.RuleID}}</a></dd>
+  <dt>Antal händelser</dt><dd>{{.Count}}</dd>
+  <dt>Status</dt><dd>{{.Status}}</dd>
+  {{if .Group}}<dt>Grupp</dt><dd><code>{{.Group}}</code></dd>{{end}}
+</dl>
+<div class="actions">
+  {{range $s := (list "open" "acked" "closed")}}{{if ne $s $.Alert.Status}}
+  <form method="post" action="/alerts/{{$.Alert.ID}}/status" class="inline">
+    <input type="hidden" name="status" value="{{$s}}">
+    <button>{{if eq $s "open"}}Öppna igen{{else if eq $s "acked"}}Kvittera{{else}}Stäng{{end}}</button>
+  </form>
+  {{end}}{{end}}
+</div>
+{{end}}
+
+<h2>Fält</h2>
+<table class="kv">
+  {{range .Fields}}<tr><th>{{.Key}}</th><td><code>{{.Value}}</code></td></tr>{{end}}
+</table>
+
+<h2>Exempel på träffar</h2>
+<pre class="log">{{range .Alert.Samples}}{{.}}
+{{end}}</pre>
+
+{{if .Around}}
+<h2>Händelser från samma värd runt larmet</h2>
+<table class="events">
+  <thead><tr><th>Tid</th><th>App</th><th>Meddelande</th></tr></thead>
+  <tbody>
+  {{range .Around}}<tr><td class="nowrap">{{ts .Timestamp}}</td><td>{{.App}}</td><td><code>{{.Message}}</code></td></tr>{{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}

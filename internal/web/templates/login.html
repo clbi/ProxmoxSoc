@@ -1,0 +1,10 @@
+{{define "content"}}
+<section class="login">
+  <h1>socd</h1>
+  {{with .Error}}<p class="error">{{.}}</p>{{end}}
+  <form method="post" action="/login">
+    <label>Lösenord <input type="password" name="password" autocomplete="current-password" autofocus required></label>
+    <button>Logga in</button>
+  </form>
+</section>
+{{end}}

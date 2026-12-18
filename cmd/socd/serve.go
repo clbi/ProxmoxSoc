@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/clbi/proxmoxsoc/internal/ingest"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
+	"github.com/clbi/proxmoxsoc/internal/web"
 )
 
 func serve(args []string) error {
@@ -35,6 +37,8 @@ func serve(args []string) error {
 	rulesDir := fs.String("rules", "/etc/socd/rules", "directory with detection rules (*.yml); reloaded on SIGHUP")
 	haFile := fs.String("ha-webhook-file", "/etc/socd/ha-webhook", "file holding the Home Assistant webhook URL (missing: no push)")
 	haMin := fs.String("ha-min-severity", "high", "lowest severity pushed to Home Assistant")
+	webAddr := fs.String("web", ":8443", "address for the web interface over TLS (empty to disable)")
+	webPass := fs.String("web-password-file", "/etc/socd/web-password", "bcrypt hash for the web interface (socd web-passwd)")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -137,6 +141,12 @@ func serve(args []string) error {
 		return errors.New("no listeners: set -tls, -tcp or -udp")
 	}
 
+	if *webAddr != "" {
+		if err := startWeb(ctx, *webAddr, *webPass, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
+			return err
+		}
+	}
+
 	go maintain(ctx, st, srv, *retention, log)
 
 	var runErr error
@@ -152,6 +162,54 @@ func serve(args []string) error {
 	s := srv.Stats()
 	log.Info("stopped", "received", s.Received, "stored", s.Stored, "dropped", s.Dropped)
 	return runErr
+}
+
+func startWeb(ctx context.Context, addr, passFile, certFile, keyFile string, st *store.Store,
+	alerts *alert.Store, det *alert.Detector, srv *ingest.Server, log *slog.Logger, start func(string, func() error)) error {
+	if _, err := os.Stat(passFile); os.IsNotExist(err) {
+		log.Warn("web interface disabled: no password file; create one with socd web-passwd", "file", passFile)
+		return nil
+	}
+	ui, err := web.New(web.Config{
+		Events: st, Alerts: alerts, Rules: det.Rules, PasswordFile: passFile, Log: log,
+		AuditEvent: srv.Submit,
+	})
+	if err != nil {
+		return err
+	}
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		return fmt.Errorf("web: %w", err)
+	}
+	hs := &http.Server{
+		Addr:              addr,
+		Handler:           ui,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      2 * time.Minute, // rule tests over a week can take a while
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	log.Info("listening", "transport", "https", "addr", l.Addr())
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		hs.Shutdown(sctx)
+	}()
+	start("web", func() error {
+		if err := hs.ServeTLS(l, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	})
+	return nil
 }
 
 // loadRulesDir loads rules, treating a missing directory as no rules.

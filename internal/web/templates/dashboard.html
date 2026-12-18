@@ -1,0 +1,56 @@
+{{define "content"}}
+<h1>Översikt</h1>
+<div class="tiles">
+  {{range .Open}}
+  <a class="tile {{sevclass .Severity}}" href="/alerts">
+    <span class="num">{{.Count}}</span><span class="lbl">öppna {{.Severity}}</span>
+  </a>
+  {{end}}
+  <div class="tile"><span class="num">{{.Total}}</span><span class="lbl">händelser 24 h</span></div>
+  <div class="tile {{if .Silent}}warn{{end}}"><span class="num">{{.Silent}}</span><span class="lbl">tysta källor</span></div>
+</div>
+
+<h2>Händelser per timme, senaste dygnet</h2>
+<figure class="chart">
+  <svg viewBox="0 0 {{.ChartW}} {{.ChartH}}" role="img" aria-label="Händelser per timme">
+    {{range .Bars}}<rect x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"><title>{{.Label}}</title></rect>{{end}}
+  </svg>
+  <figcaption>Max {{.Max}} per timme. Håll muspekaren över en stapel för värdet.</figcaption>
+</figure>
+
+<div class="cols">
+<section>
+  <h2>Senaste öppna larm</h2>
+  {{if .Latest}}
+  <table>
+    <thead><tr><th>Tid</th><th>Nivå</th><th>Larm</th></tr></thead>
+    <tbody>
+    {{range .Latest}}
+    <tr><td class="nowrap">{{ago .Time}}</td><td><span class="badge {{sevclass .Severity}}">{{.Severity}}</span></td>
+        <td><a href="/alerts/{{.ID}}">{{.Title}}</a></td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">Inga öppna larm.</p>{{end}}
+</section>
+
+<section>
+  <h2>Källor, senaste dygnet</h2>
+  {{if .Sources}}
+  <table>
+    <thead><tr><th>Värd</th><th>App</th><th class="num">Antal</th><th>Senast</th></tr></thead>
+    <tbody>
+    {{range .Sources}}
+    <tr {{if .Silent}}class="silent"{{end}}>
+      <td><a href="/search?host={{.Host}}">{{.Host}}</a></td>
+      <td><a href="/search?host={{.Host}}&app={{.App}}">{{.App}}</a></td>
+      <td class="num">{{.Count}}</td>
+      <td class="nowrap">{{ago .Last}}{{if .Silent}} <span class="badge warn">tyst</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted">Inga händelser det senaste dygnet.</p>{{end}}
+</section>
+</div>
+{{end}}

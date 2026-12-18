@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS seen (
 	first   INTEGER NOT NULL,
 	PRIMARY KEY (rule_id, key)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS muted (
+	rule_id TEXT PRIMARY KEY,
+	until   INTEGER NOT NULL
+);
 `
 
 // Status of an alert.
@@ -165,6 +169,92 @@ func (s *Store) List(ctx context.Context, q Query) ([]Stored, error) {
 		json.Unmarshal([]byte(fields), &a.Fields)
 		json.Unmarshal([]byte(samples), &a.Samples)
 		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// Get returns one alert.
+func (s *Store) Get(ctx context.Context, id int64) (Stored, error) {
+	var a Stored
+	var sev int
+	var ts int64
+	var fields, samples string
+	err := s.db.QueryRowContext(ctx, `SELECT id, rule_id, title, severity, ts, grp, fields, count, samples, status
+		FROM alerts WHERE id = ?`, id).Scan(&a.ID, &a.RuleID, &a.Title, &sev, &ts, &a.Group, &fields, &a.Count, &samples, &a.Status)
+	if err != nil {
+		return a, err
+	}
+	a.Severity = rules.Severity(sev)
+	a.Time = time.Unix(0, ts)
+	json.Unmarshal([]byte(fields), &a.Fields)
+	json.Unmarshal([]byte(samples), &a.Samples)
+	return a, nil
+}
+
+// OpenCounts returns the number of open alerts per severity.
+func (s *Store) OpenCounts(ctx context.Context) (map[rules.Severity]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT severity, COUNT(*) FROM alerts WHERE status = 'open' GROUP BY severity`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[rules.Severity]int{}
+	for rows.Next() {
+		var sev, n int
+		if err := rows.Scan(&sev, &n); err != nil {
+			return nil, err
+		}
+		out[rules.Severity(sev)] = n
+	}
+	return out, rows.Err()
+}
+
+// CountByRule returns the number of alerts per rule since a time.
+func (s *Store) CountByRule(ctx context.Context, since time.Time) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id, COUNT(*) FROM alerts WHERE ts >= ? GROUP BY rule_id`, since.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// Mute stops push notifications for a rule until a time. Alerts are still
+// stored. A zero time unmutes.
+func (s *Store) Mute(ctx context.Context, ruleID string, until time.Time) error {
+	if until.IsZero() {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM muted WHERE rule_id = ?`, ruleID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO muted(rule_id, until) VALUES (?, ?)
+		ON CONFLICT(rule_id) DO UPDATE SET until = excluded.until`, ruleID, until.UnixNano())
+	return err
+}
+
+// Muted returns rules muted at now, with the time each mute ends.
+func (s *Store) Muted(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT rule_id, until FROM muted WHERE until > ?`, now.UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id string
+		var until int64
+		if err := rows.Scan(&id, &until); err != nil {
+			return nil, err
+		}
+		out[id] = time.Unix(0, until)
 	}
 	return out, rows.Err()
 }

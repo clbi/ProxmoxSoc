@@ -13,4 +13,5 @@ socd search -since 1h -app sshd Failed
 - [Plan och faser](docs/plan.md)
 - [Driftsättning](docs/deploy.md)
 - [Regler och larm](docs/rules.md)
+- Webbgränssnitt: se [deploy.md](docs/deploy.md#7-webbgränssnittet)
 - [Arkitekturbeslut](docs/adr/)
