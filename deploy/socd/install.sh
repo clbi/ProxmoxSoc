@@ -11,8 +11,8 @@ install -m 0644 socd.service /etc/systemd/system/socd.service
 if [ ! -f /etc/default/socd ]; then
 	install -m 0644 socd.default /etc/default/socd
 fi
-install -d -m 0750 -o root -g socd /etc/socd /etc/socd/tls
-for f in /etc/socd/tls/*; do
+install -d -m 0750 -o root -g socd /etc/socd /etc/socd/tls /etc/socd/rules
+for f in /etc/socd/tls/* /etc/socd/ha-webhook; do
 	[ -f "$f" ] || continue
 	chgrp socd "$f"
 	chmod 0640 "$f"

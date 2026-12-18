@@ -76,7 +76,7 @@ En hemmiljö skapar i storleksordningen 50–300 MB loggar per dygn. Med komprim
 Varje fas ska ge något som fungerar från början till slut.
 
 ### Fas 0 – Inventering och hotbild (1 kväll)
-- `docs/inventory.md`: värdar, VM:ar, containrar, OS, syfte och vad som är exponerat.
+- Inventering av värdar, VM:ar, containrar, OS, syfte och exponering. Den ligger i det privata regelrepot, inte här.
 - Hotbild: vad vill vi kunna upptäcka? Caddy först.
 
 ### Fas 1 – Samla in och söka (MVP) – kod klar, driftsättning återstår
@@ -91,7 +91,11 @@ Varje fas ska ge något som fungerar från början till slut.
 - sshd, sudo, useradd/usermod, `pvedaemon`/`pveproxy`, Caddys JSON-accesslogg, UniFi.
 - Testfall: riktiga (anonymiserade) loggrader under `testdata/`, och varje parser testas mot dem.
 
-### Fas 3 – Detektion och larm till HA
+### Fas 3 – Detektion och larm till HA – motor klar, regler skrivs i det privata repot
+- Regelmotor: enkla träffar, tröskel inom tidsfönster, "första gången", undertryckning ([rules.md](rules.md)).
+- Regler läses från `/etc/socd/rules`, och miljöns regler ligger i ett **privat repo**. Det här repot är publikt och innehåller bara generiska exempel.
+- `socd rules test` kör reglerna mot historiken innan de aktiveras.
+- Larm sparas i `state.db` och skickas till en HA-webhook vid `high` och högre.
 - Regelmotor och de första reglerna:
   - bruteforce mot SSH eller Proxmox-webben
   - lyckad root-inloggning från ny IP
@@ -131,15 +135,14 @@ internal/ingest/   mottagning (TLS, TCP, UDP)
 internal/syslog/   syslog-format och inramning
 internal/parse/    en parser per källa
 internal/store/    SQLite
-internal/detect/   regelmotor
-internal/alert/    Home Assistant m.m.
-rules/             detektionsregler (YAML)
+internal/rules/    regelmotor
+internal/alert/    larmlagring, Home Assistant
 testdata/          exempelloggar
 deploy/            LXC-uppsättning, rsyslog-konfig, systemd
-docs/              plan, ADR:er, inventering, runbooks
+docs/              plan, ADR:er, driftsättning, regelformat
 ```
 
 ## Öppna frågor
 
 1. Ska socd köras på nuvarande Proxmox-nod eller på den nya?
-2. Fyll i [inventory.md](inventory.md), särskilt vilka portar som är vidarebefordrade till Caddy.
+2. Inventeringen fylls i i det privata regelrepot.

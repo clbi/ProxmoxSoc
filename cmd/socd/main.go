@@ -2,6 +2,8 @@
 //
 //	socd serve   receive syslog and store it
 //	socd search  search stored events
+//	socd rules   check or test rules
+//	socd alerts  list and acknowledge alerts
 package main
 
 import (
@@ -22,6 +24,10 @@ func main() {
 		err = serve(os.Args[2:])
 	case "search":
 		err = search(os.Args[2:], os.Stdout)
+	case "rules":
+		err = rulesCmd(os.Args[2:], os.Stdout)
+	case "alerts":
+		err = alertsCmd(os.Args[2:], os.Stdout)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -42,6 +48,8 @@ func usage() {
 commands:
   serve    receive syslog and store it
   search   search stored events
+  rules    check rules, or test them against stored events
+  alerts   list and acknowledge alerts
   version  print version
 
 Run "socd <command> -h" for flags.
