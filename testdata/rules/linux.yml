@@ -1,0 +1,32 @@
+# Generiska testregler för motorns tester. Miljöns riktiga regler ligger i
+# ett privat repo och läses från /etc/socd/rules.
+id: ssh-bruteforce
+title: "SSH-bruteforce mot {{host}} från {{src_ip}}"
+severity: high
+where:
+  app: sshd
+regex:
+  message: '^(Failed password|Invalid user) .*from (?P<src_ip>[0-9a-fA-F:.]+)'
+threshold:
+  count: 5
+  window: 2m
+  group_by: [host, src_ip]
+suppress: 30m
+---
+id: ssh-login-new-ip
+title: "Ny inloggning: {{user}}@{{host}} från {{src_ip}}"
+severity: medium
+where:
+  app: sshd
+regex:
+  message: '^Accepted \S+ for (?P<user>\S+) from (?P<src_ip>\S+)'
+first_seen:
+  fields: [host, user, src_ip]
+---
+id: user-created
+title: "Ny användare {{user}} på {{host}}"
+severity: high
+where:
+  app: [useradd, adduser]
+regex:
+  message: 'new user: name=(?P<user>[^,]+)'

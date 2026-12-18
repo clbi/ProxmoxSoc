@@ -98,6 +98,10 @@ I UniFi Network: **Settings → Control Plane → Integrations → Activity Logg
 
 Kontrollera med `socd search -since 10m -host <UDR:ns namn>`, eller sök utan `-host` och se vilket värdnamn som dyker upp.
 
+## 6. Regler och larm
+
+Reglerna ligger i ett eget, privat repo och kopieras till `/etc/socd/rules` i containern. Läs in dem på nytt med `systemctl reload socd`. Formatet och hur du kopplar in Home Assistant står i [rules.md](rules.md).
+
 ## Söka
 
 ```sh
@@ -110,6 +114,7 @@ socd search -json -since 1h | jq .                   # JSON
 ## Drift
 
 - Data ligger i `/var/lib/socd`, en fil per dygn (UTC). Filer äldre än `-retention-days` (standard 90) raderas automatiskt.
+- Larm listas med `socd alerts` och kvitteras med `socd alerts -ack <id>`.
 - Flaggor ändras i `/etc/default/socd`, följt av `systemctl restart socd`.
 - socd loggar statistik (mottagna, lagrade och tappade händelser) en gång i timmen: `journalctl -u socd | grep stats`.
 - Backup: ta med containern i Proxmox ordinarie backupjobb.

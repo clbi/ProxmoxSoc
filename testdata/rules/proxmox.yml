@@ -1,0 +1,10 @@
+id: pve-login-failure
+title: "Misslyckad inloggning i Proxmox: {{user}} från {{rhost}}"
+severity: medium
+where:
+  app: pvedaemon
+regex:
+  message: 'authentication failure; rhost=(?P<rhost>\S+) user=(?P<user>\S+)'
+exclude:
+  message: 'rhost=::1 '
+suppress: 10m

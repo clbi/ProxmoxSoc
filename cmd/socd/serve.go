@@ -11,11 +11,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 
+	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/ingest"
+	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
 )
 
@@ -29,6 +32,9 @@ func serve(args []string) error {
 	keyFile := fs.String("key", "/etc/socd/tls/server.key", "TLS private key")
 	clientCA := fs.String("client-ca", "", "CA for client certificates; when set, TLS clients must present one")
 	retention := fs.Int("retention-days", 90, "days of events to keep")
+	rulesDir := fs.String("rules", "/etc/socd/rules", "directory with detection rules (*.yml); reloaded on SIGHUP")
+	haFile := fs.String("ha-webhook-file", "/etc/socd/ha-webhook", "file holding the Home Assistant webhook URL (missing: no push)")
+	haMin := fs.String("ha-min-severity", "high", "lowest severity pushed to Home Assistant")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -42,7 +48,45 @@ func serve(args []string) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	srv := ingest.New(ingest.Config{}, st, log)
+	alerts, err := alert.OpenStore(*dataDir)
+	if err != nil {
+		return err
+	}
+	defer alerts.Close()
+
+	notify, err := homeAssistant(*haFile, *haMin, log)
+	if err != nil {
+		return err
+	}
+	if notify != nil {
+		notify.Start(ctx)
+	}
+
+	det := &alert.Detector{Events: st, Alerts: alerts, Notify: notify, Log: log}
+	loadRules := func() {
+		rs, err := loadRulesDir(*rulesDir)
+		if err != nil {
+			log.Error("load rules, keeping the previous set", "dir", *rulesDir, "err", err)
+			return
+		}
+		det.SetRules(rs)
+		log.Info("rules loaded", "dir", *rulesDir, "count", len(rs))
+	}
+	loadRules()
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-hup:
+				loadRules()
+			}
+		}
+	}()
+
+	srv := ingest.New(ingest.Config{}, det, log)
 	writerDone := make(chan struct{})
 	go func() {
 		srv.RunWriter(ctx)
@@ -108,6 +152,35 @@ func serve(args []string) error {
 	s := srv.Stats()
 	log.Info("stopped", "received", s.Received, "stored", s.Stored, "dropped", s.Dropped)
 	return runErr
+}
+
+// loadRulesDir loads rules, treating a missing directory as no rules.
+func loadRulesDir(dir string) ([]*rules.Rule, error) {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil, nil
+	}
+	return rules.LoadDir(dir)
+}
+
+func homeAssistant(file, minSeverity string, log *slog.Logger) (*alert.HomeAssistant, error) {
+	min, err := rules.ParseSeverity(minSeverity)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(file)
+	if os.IsNotExist(err) {
+		log.Info("no Home Assistant webhook configured; alerts are only stored", "file", file)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	u := strings.TrimSpace(string(b))
+	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		return nil, fmt.Errorf("%s: want an http(s) URL", file)
+	}
+	log.Info("Home Assistant push enabled", "min_severity", min)
+	return &alert.HomeAssistant{URL: u, MinSeverity: min, Log: log}, nil
 }
 
 func tlsConfig(certFile, keyFile, clientCA string) (*tls.Config, error) {
