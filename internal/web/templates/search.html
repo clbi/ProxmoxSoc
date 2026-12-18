@@ -1,0 +1,34 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Sök i loggar</h1>
+    <p class="muted">Fritexten använder SQLite FTS5: <code>sshd AND root</code>, <code>"exakt fras"</code>, <code>pref*</code>.</p>
+  </div>
+</div>
+<form method="get" action="/search" class="card search">
+  <input type="search" name="q" value="{{.Q}}" placeholder="Fritext, t.ex. Failed AND password">
+  <input type="text" name="host" value="{{.Host}}" placeholder="Värd">
+  <input type="text" name="app" value="{{.App}}" placeholder="App">
+  <select name="since">
+    {{$s := .Since}}
+    {{range (list "1h0m0s" "24h0m0s" "72h0m0s" "168h0m0s" "720h0m0s")}}
+    <option value="{{.}}" {{if eq . $s}}selected{{end}}>{{if eq . "1h0m0s"}}1 timme{{else if eq . "24h0m0s"}}1 dygn{{else if eq . "72h0m0s"}}3 dygn{{else if eq . "168h0m0s"}}1 vecka{{else}}30 dygn{{end}}</option>
+    {{end}}
+  </select>
+  <button class="primary">Sök</button>
+</form>
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+{{if .Searched}}
+<div class="card table-card">
+  <div class="card-head"><h2>{{len .Results}} träffar{{if eq (len .Results) 500}} (de 500 senaste){{end}}</h2></div>
+  <table class="events">
+    <thead><tr><th>Tid</th><th>Värd</th><th>App</th><th>Meddelande</th></tr></thead>
+    <tbody>
+    {{range .Results}}
+    <tr><td class="nowrap muted">{{ts .Timestamp}}</td><td class="strong">{{.Host}}</td><td><span class="chip">{{.App}}</span></td><td><code>{{.Message}}</code></td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+{{end}}

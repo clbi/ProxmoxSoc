@@ -140,6 +140,17 @@ func (s *Server) enqueue(raw string, source, transport string) {
 	s.queue <- ev // block rather than drop: TCP senders then back off
 }
 
+// Submit queues an event produced inside socd (e.g. a web login). It drops
+// the event rather than block if the queue is full.
+func (s *Server) Submit(ev event.Event) {
+	s.received.Add(1)
+	select {
+	case s.queue <- ev:
+	default:
+		s.dropped.Add(1)
+	}
+}
+
 // ServeStream accepts syslog streams on l until ctx is done. transport is
 // recorded on each event ("tcp" or "tls").
 func (s *Server) ServeStream(ctx context.Context, l net.Listener, transport string) error {

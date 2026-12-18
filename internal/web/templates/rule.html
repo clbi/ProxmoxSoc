@@ -1,0 +1,61 @@
+{{define "content"}}
+{{with .Rule}}
+<a class="back" href="/rules">← Regler</a>
+<div class="hero card hero-{{sevclass .Severity}}">
+  <div class="hero-main">
+    <span class="pill {{sevclass .Severity}}"><i></i>{{.Severity}}</span>
+    <h1>{{.ID}}</h1>
+    <p>{{.Title}}</p>
+    {{with .Description}}<p class="muted">{{.}}</p>{{end}}
+    {{if .Tags}}<p>{{range .Tags}}<span class="chip">{{.}}</span> {{end}}</p>{{end}}
+  </div>
+</div>
+<div class="stats">
+  <div class="card stat"><span class="kpi-label">Typ</span><b>{{.Kind}}</b></div>
+  <div class="card stat"><span class="kpi-label">Larm senaste 7 d</span><b>{{.Alerts7d}}</b></div>
+  {{with .Threshold}}{{if .GroupBy}}<div class="card stat"><span class="kpi-label">Grupperas på</span><span>{{range .GroupBy}}<code>{{.}}</code> {{end}}</span></div>{{end}}{{end}}
+  {{with .FirstSeen}}<div class="card stat"><span class="kpi-label">Nyckel</span><span>{{range .Fields}}<code>{{.}}</code> {{end}}</span></div>{{end}}
+  {{if .Suppress}}<div class="card stat"><span class="kpi-label">Undertryckning</span><b>{{dur .Suppress}}</b></div>{{end}}
+  <div class="card stat"><span class="kpi-label">Fil</span><code>{{.File}}</code></div>
+</div>
+
+<div class="grid-two">
+  <section class="card">
+    <div class="card-head"><h2>Villkor</h2></div>
+    <table class="kv">
+      {{range $k, $v := .Where}}<tr><th>{{$k}} är</th><td>{{range $v}}<code>{{.}}</code> {{end}}</td></tr>{{end}}
+      {{range $k, $v := .Regex}}<tr><th>{{$k}} matchar</th><td><code>{{$v}}</code></td></tr>{{end}}
+      {{range $k, $v := .Exclude}}<tr><th>{{$k}} matchar inte</th><td><code>{{$v}}</code></td></tr>{{end}}
+    </table>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Push till Home Assistant</h2></div>
+    {{if .MutedUntil.IsZero}}
+    <p><span class="status-tag st-on">på</span> Push skickas för larm med tillräcklig nivå.</p>
+    <form method="post" action="/rules/{{.ID}}/mute" class="row">
+      <label>Tysta i <select name="hours"><option value="1">1 timme</option><option value="8">8 timmar</option><option value="24" selected>1 dygn</option><option value="168">1 vecka</option></select></label>
+      <button>Tysta</button>
+    </form>
+    {{else}}
+    <p><span class="status-tag st-muted">tystad</span> till {{ts .MutedUntil}}. Larm sparas fortfarande, men skickas inte som push.</p>
+    <form method="post" action="/rules/{{.ID}}/mute" class="inline"><input type="hidden" name="hours" value="0"><button class="primary">Slå på push igen</button></form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+
+<section class="card">
+  <div class="card-head"><h2>Testa mot historiken</h2></div>
+  <p class="muted">Kör regeln mot lagrade händelser och visa vilka larm den skulle ha gett. Ingenting sparas.</p>
+  <div class="segmented">{{range .Windows}}<a href="?test={{.Key}}" {{if and $.Tested (eq $.Tested .Label)}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+  {{if .Tested}}
+  <p class="result"><strong>{{len .Results}} larm</strong> på {{.Replayed}} händelser, {{.Tested}}.{{if .Truncated}} Bara de senaste {{.Replayed}} händelserna togs med.{{end}}</p>
+  {{if .Results}}
+  <table>
+    <thead><tr><th>Tid</th><th>Larm</th><th class="num">Antal</th></tr></thead>
+    <tbody>{{range .Results}}<tr><td class="nowrap muted">{{ts .Time}}</td><td>{{.Title}}</td><td class="num">{{.Count}}</td></tr>{{end}}</tbody>
+  </table>
+  {{end}}
+  {{end}}
+</section>
+{{end}}

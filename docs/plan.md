@@ -116,7 +116,7 @@ Varje fas ska ge något som fungerar från början till slut.
 - Lyssnande portar och nya processer som lyssnar.
 
 ### Fas 6 – Webb-UI och drift
-- Sök, larmlista och källöversikt.
+- Webbgränssnitt klart: översikt, larm, regler med test mot historiken och tystnad, sök ([deploy.md](deploy.md)).
 - Retention, komprimering, backup av databasen.
 - Kopia av larm utanför värden (HA ligger redan utanför socd).
 - Regelbundna tester: spela upp attackloggar och kontrollera att rätt larm kommer.
@@ -137,6 +137,7 @@ internal/parse/    en parser per källa
 internal/store/    SQLite
 internal/rules/    regelmotor
 internal/alert/    larmlagring, Home Assistant
+internal/web/      webbgränssnittet
 testdata/          exempelloggar
 deploy/            LXC-uppsättning, rsyslog-konfig, systemd
 docs/              plan, ADR:er, driftsättning, regelformat

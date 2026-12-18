@@ -127,3 +127,33 @@ func TestPrune(t *testing.T) {
 		t.Errorf("90 day old file should be kept: %v", err)
 	}
 }
+
+func TestSummarize(t *testing.T) {
+	ctx := context.Background()
+	st, _ := Open(t.TempDir())
+	defer st.Close()
+	now := time.Now()
+	st.Insert(ctx, []event.Event{
+		ev("pve", "sshd", "a", now.Add(-90*time.Minute)),
+		ev("pve", "sshd", "b", now.Add(-30*time.Minute)),
+		ev("caddy", "caddy", "c", now.Add(-10*time.Minute)),
+		ev("old", "x", "d", now.Add(-48*time.Hour)),
+	})
+	sum, err := st.Summarize(ctx, now.Add(-24*time.Hour), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Total != 3 || len(sum.Sources) != 2 {
+		t.Fatalf("sum = %+v", sum)
+	}
+	if s := sum.Sources[0]; s.Host != "pve" || s.Count != 2 || !s.Last.Equal(time.Unix(0, now.Add(-30*time.Minute).UnixNano())) {
+		t.Errorf("top source = %+v", s)
+	}
+	var n int64
+	for _, b := range sum.Buckets {
+		n += b.Count
+	}
+	if n != 3 || len(sum.Buckets) < 24 || len(sum.Buckets) > 26 {
+		t.Errorf("buckets: %d buckets, %d events", len(sum.Buckets), n)
+	}
+}

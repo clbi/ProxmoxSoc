@@ -1,0 +1,52 @@
+{{define "content"}}
+{{with .Alert}}
+<a class="back" href="/alerts">← Larm</a>
+<div class="hero card hero-{{sevclass .Severity}}">
+  <div class="hero-main">
+    <span class="pill {{sevclass .Severity}}"><i></i>{{.Severity}}</span>
+    <h1>{{.Title}}</h1>
+    <p class="muted">{{ts .Time}} · {{ago .Time}}</p>
+  </div>
+  <div class="actions">
+    {{range $s := (list "open" "acked" "closed")}}{{if ne $s $.Alert.Status}}
+    <form method="post" action="/alerts/{{$.Alert.ID}}/status" class="inline">
+      <input type="hidden" name="status" value="{{$s}}">
+      <button {{if eq $s "acked"}}class="primary"{{end}}>{{if eq $s "open"}}Öppna igen{{else if eq $s "acked"}}Kvittera{{else}}Stäng{{end}}</button>
+    </form>
+    {{end}}{{end}}
+  </div>
+</div>
+<div class="stats">
+  <div class="card stat"><span class="kpi-label">Regel</span><a href="/rules/{{.RuleID}}">{{.RuleID}}</a></div>
+  <div class="card stat"><span class="kpi-label">Antal händelser</span><b>{{.Count}}</b></div>
+  <div class="card stat"><span class="kpi-label">Status</span><span class="status-tag st-{{.Status}}">{{.Status}}</span></div>
+  {{if .Group}}<div class="card stat"><span class="kpi-label">Grupp</span><code>{{.Group}}</code></div>{{end}}
+</div>
+{{end}}
+
+<div class="grid-two">
+  <section class="card">
+    <div class="card-head"><h2>Fält</h2></div>
+    <table class="kv">
+      {{range .Fields}}<tr><th>{{.Key}}</th><td><code>{{.Value}}</code></td></tr>{{end}}
+    </table>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Exempel på träffar</h2></div>
+    <pre class="log">{{range .Alert.Samples}}{{.}}
+{{end}}</pre>
+  </section>
+</div>
+
+{{if .Around}}
+<section class="card table-card">
+  <div class="card-head"><h2>Händelser från samma värd runt larmet</h2></div>
+  <table class="events">
+    <thead><tr><th>Tid</th><th>App</th><th>Meddelande</th></tr></thead>
+    <tbody>
+    {{range .Around}}<tr><td class="nowrap muted">{{ts .Timestamp}}</td><td><span class="chip">{{.App}}</span></td><td><code>{{.Message}}</code></td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+{{end}}

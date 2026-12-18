@@ -6,7 +6,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"sort"
 	"text/tabwriter"
 	"time"
 
@@ -74,22 +73,19 @@ func rulesCmd(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		// Replay oldest first, like they arrived.
-		sort.SliceStable(evs, func(i, j int) bool { return evs[i].Received.Before(evs[j].Received) })
-		// MemorySeen: a replay must not mark keys as seen for the live server.
-		eng := rules.NewEngine(rs, &rules.MemorySeen{})
+		alerts := rules.Replay(rs, evs)
 		counts := map[string]int{}
 		tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-		for _, ev := range evs {
-			alerts, _ := eng.Evaluate(ev)
-			for _, a := range alerts {
-				counts[a.RuleID]++
-				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Time.Local().Format("2006-01-02 15:04:05"), a.Severity, a.RuleID, a.Title)
-			}
+		for _, a := range alerts {
+			counts[a.RuleID]++
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Time.Local().Format("2006-01-02 15:04:05"), a.Severity, a.RuleID, a.Title)
 		}
 		tw.Flush()
 		fmt.Fprintf(out, "\n%d events replayed from the last %s\n", len(evs), *since)
-		for _, r := range eng.Rules() {
+		for _, r := range rs {
+			if r.Disabled {
+				continue
+			}
 			fmt.Fprintf(out, "  %-30s %d alerts\n", r.ID, counts[r.ID])
 		}
 		return nil

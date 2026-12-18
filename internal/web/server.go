@@ -1,0 +1,550 @@
+// Package web serves socd's web interface: dashboard, alerts, rules and
+// search. It is meant for the local network only, behind TLS and a
+// password.
+package web
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/event"
+	"github.com/clbi/proxmoxsoc/internal/rules"
+	"github.com/clbi/proxmoxsoc/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+// Config wires the web interface to the rest of socd.
+type Config struct {
+	Events       *store.Store
+	Alerts       *alert.Store
+	Rules        func() []*rules.Rule // current rule set
+	PasswordFile string               // bcrypt hash, see HashPassword
+	Log          *slog.Logger
+	// AuditEvent, when set, receives an event for each login attempt so
+	// rules can watch the interface itself.
+	AuditEvent func(event.Event)
+	// SilentAfter marks a source as silent on the dashboard when it has
+	// sent nothing for this long (default 1h).
+	SilentAfter time.Duration
+	now         func() time.Time
+}
+
+// Server is the web interface.
+type Server struct {
+	cfg  Config
+	auth *auth
+	tpl  map[string]*template.Template
+	mux  *http.ServeMux
+}
+
+// New returns a Server. It fails if the password file does not exist, so
+// the interface is never served without a password.
+func New(cfg Config) (*Server, error) {
+	if cfg.now == nil {
+		cfg.now = time.Now
+	}
+	if cfg.SilentAfter == 0 {
+		cfg.SilentAfter = time.Hour
+	}
+	a, err := newAuth(cfg.PasswordFile)
+	if err != nil {
+		return nil, fmt.Errorf("web: password file: %w (create it with: socd web-passwd)", err)
+	}
+	s := &Server{cfg: cfg, auth: a, tpl: map[string]*template.Template{}, mux: http.NewServeMux()}
+	if err := s.parseTemplates(); err != nil {
+		return nil, err
+	}
+	static, _ := fs.Sub(staticFS, "static")
+	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
+	s.mux.HandleFunc("GET /login", s.loginPage)
+	s.mux.HandleFunc("POST /login", s.login)
+	s.mux.HandleFunc("POST /logout", s.logout)
+	s.mux.Handle("GET /{$}", s.private(s.dashboard))
+	s.mux.Handle("GET /alerts", s.private(s.alerts))
+	s.mux.Handle("GET /alerts/{id}", s.private(s.alertDetail))
+	s.mux.Handle("POST /alerts/{id}/status", s.private(s.alertStatus))
+	s.mux.Handle("GET /rules", s.private(s.rulesPage))
+	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
+	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
+	s.mux.Handle("GET /search", s.private(s.search))
+	return s, nil
+}
+
+var funcs = template.FuncMap{
+	"ts": func(t time.Time) string {
+		if t.IsZero() {
+			return "–"
+		}
+		return t.Local().Format("2006-01-02 15:04:05")
+	},
+	"ago": func(t time.Time) string {
+		d := time.Since(t).Round(time.Minute)
+		switch {
+		case d < time.Minute:
+			return "nyss"
+		case d < time.Hour:
+			return fmt.Sprintf("%d min sedan", int(d.Minutes()))
+		case d < 48*time.Hour:
+			return fmt.Sprintf("%d h sedan", int(d.Hours()))
+		}
+		return fmt.Sprintf("%d d sedan", int(d.Hours()/24))
+	},
+	"sevclass": func(s rules.Severity) string { return "sev-" + s.String() },
+	"upper":    strings.ToUpper,
+	"list":     func(xs ...string) []string { return xs },
+	"dur":      func(d rules.Duration) string { return time.Duration(d).String() },
+}
+
+func (s *Server) parseTemplates() error {
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search"}
+	for _, p := range pages {
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
+		if err != nil {
+			return fmt.Errorf("web: template %s: %w", p, err)
+		}
+		s.tpl[p] = t
+	}
+	return nil
+}
+
+// ServeHTTP adds security headers and checks the origin of state-changing
+// requests.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	// same-origin, not no-referrer: with no-referrer browsers send "Origin: null"
+	// on form posts, which sameOrigin rightly rejects.
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cache-Control", "no-store")
+	if r.Method == http.MethodPost && !sameOrigin(r) {
+		http.Error(w, "fel ursprung", http.StatusForbidden)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+// sameOrigin rejects cross-site POSTs (in addition to SameSite=Strict).
+func sameOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		origin = r.Header.Get("Referer")
+	}
+	if origin == "" {
+		return false
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host == r.Host
+}
+
+func (s *Server) private(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.auth.valid(r, s.cfg.now()) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		h(w, r)
+	})
+}
+
+func (s *Server) render(w http.ResponseWriter, page string, data map[string]any) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	data["Page"] = page
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.tpl[page].Execute(w, data); err != nil {
+		s.cfg.Log.Error("render", "page", page, "err", err)
+	}
+}
+
+func (s *Server) fail(w http.ResponseWriter, err error) {
+	s.cfg.Log.Error("web", "err", err)
+	http.Error(w, "internt fel", http.StatusInternalServerError)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, "login", nil)
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	now := s.cfg.now()
+	ok, locked := s.auth.check(r.PostFormValue("password"), now)
+	ip := clientIP(r)
+	s.audit(ip, ok)
+	if !ok {
+		msg := "Fel lösenord."
+		if now.Before(locked) {
+			msg = "För många misslyckade försök. Vänta några minuter."
+		}
+		time.Sleep(time.Second)
+		w.WriteHeader(http.StatusUnauthorized)
+		s.render(w, "login", map[string]any{"Error": msg})
+		return
+	}
+	s.auth.newSession(w, now)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) audit(ip string, ok bool) {
+	result := "failed"
+	if ok {
+		result = "succeeded"
+	}
+	s.cfg.Log.Info("web login", "result", result, "remote", ip)
+	if s.cfg.AuditEvent != nil {
+		now := s.cfg.now()
+		s.cfg.AuditEvent(event.Event{
+			Received: now, Timestamp: now, Host: "socd", App: "socd-web",
+			Facility: 10, Severity: 5, Transport: "internal", Source: ip,
+			Message: fmt.Sprintf("login %s from %s", result, ip),
+		})
+	}
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	clearSession(w)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+type sourceRow struct {
+	store.SourceStat
+	Silent bool
+}
+
+func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	now := s.cfg.now()
+	sum, err := s.cfg.Events.Summarize(ctx, now.Add(-24*time.Hour), time.Hour)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	counts, err := s.cfg.Alerts.OpenCounts(ctx)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	latest, err := s.cfg.Alerts.List(ctx, alert.Query{Status: alert.StatusOpen, Limit: 8})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	recent, err := s.cfg.Alerts.List(ctx, alert.Query{Since: now.Add(-24 * time.Hour), Limit: 1000})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+
+	var rows []sourceRow
+	hosts := map[string]bool{}
+	silentHosts := map[string]bool{}
+	for _, src := range sum.Sources {
+		row := sourceRow{SourceStat: src, Silent: now.Sub(src.Last) > s.cfg.SilentAfter}
+		rows = append(rows, row)
+		hosts[src.Host] = true
+		if !row.Silent {
+			silentHosts[src.Host] = false
+		} else if _, seen := silentHosts[src.Host]; !seen {
+			silentHosts[src.Host] = true
+		}
+	}
+	silent := 0
+	for _, isSilent := range silentHosts {
+		if isSilent {
+			silent++
+		}
+	}
+	if len(rows) > 12 {
+		rows = rows[:12]
+	}
+
+	sevs := []rules.Severity{rules.Critical, rules.High, rules.Medium, rules.Low}
+	type sevCount struct {
+		Severity rules.Severity
+		Count    int
+	}
+	var open []sevCount
+	openTotal := 0
+	for _, sv := range sevs {
+		open = append(open, sevCount{sv, counts[sv]})
+		openTotal += counts[sv]
+	}
+
+	var bySev [5]int
+	for _, a := range recent {
+		if a.Severity >= 0 && int(a.Severity) < len(bySev) {
+			bySev[a.Severity]++
+		}
+	}
+	var donutIn []donutInput
+	for _, sv := range sevs {
+		donutIn = append(donutIn, donutInput{Label: sv.String(), Class: "sev-" + sv.String(), Value: bySev[sv]})
+	}
+
+	healthy := len(hosts) - silent
+	s.render(w, "dashboard", map[string]any{
+		"Total":      sum.Total,
+		"Sources":    rows,
+		"Hosts":      len(hosts),
+		"Silent":     silent,
+		"Healthy":    healthy,
+		"Ring":       ring(healthy, len(hosts)),
+		"Area":       areaChart(sum.Buckets, 760, 200),
+		"Spark":      sparkline(sum.Buckets, 120, 32),
+		"Open":       open,
+		"OpenTotal":  openTotal,
+		"Latest":     latest,
+		"Donut":      donut(donutIn),
+		"Alerts24h":  len(recent),
+		"TopSources": topAttackers(recent, 6),
+		"RuleCount":  len(s.cfg.Rules()),
+	})
+}
+
+func (s *Server) alerts(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	if status == "" {
+		status = alert.StatusOpen
+	}
+	q := alert.Query{Status: status, Since: s.cfg.now().Add(-30 * 24 * time.Hour), Limit: 500}
+	if status == "all" {
+		q.Status = ""
+	}
+	list, err := s.cfg.Alerts.List(r.Context(), q)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.render(w, "alerts", map[string]any{"Alerts": list, "Status": status})
+}
+
+func pathID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil
+}
+
+type field struct{ Key, Value string }
+
+func sortedFields(m map[string]string) []field {
+	var out []field
+	for k, v := range m {
+		if v != "" {
+			out = append(out, field{k, v})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	a, err := s.cfg.Alerts.Get(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	// Surrounding events from the same host, for context.
+	var around []event.Event
+	if host := a.Fields["host"]; host != "" {
+		around, _ = s.cfg.Events.Search(r.Context(), store.Query{
+			Host: host, Since: a.Time.Add(-10 * time.Minute), Until: a.Time.Add(2 * time.Minute), Limit: 50,
+		})
+	}
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around})
+}
+
+func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(r)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.cfg.Alerts.SetStatus(r.Context(), id, r.PostFormValue("status")); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	back := "/alerts/" + strconv.FormatInt(id, 10)
+	if r.PostFormValue("back") == "list" {
+		back = "/alerts"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+type ruleRow struct {
+	*rules.Rule
+	Kind       string
+	Alerts7d   int
+	MutedUntil time.Time
+}
+
+func kind(r *rules.Rule) string {
+	switch {
+	case r.Threshold != nil:
+		return fmt.Sprintf("%d st inom %s", r.Threshold.Count, time.Duration(r.Threshold.Window))
+	case r.FirstSeen != nil:
+		return "första gången"
+	}
+	return "varje träff"
+}
+
+func (s *Server) ruleRows(ctx context.Context) ([]ruleRow, error) {
+	counts, err := s.cfg.Alerts.CountByRule(ctx, s.cfg.now().Add(-7*24*time.Hour))
+	if err != nil {
+		return nil, err
+	}
+	muted, err := s.cfg.Alerts.Muted(ctx, s.cfg.now())
+	if err != nil {
+		return nil, err
+	}
+	var out []ruleRow
+	for _, r := range s.cfg.Rules() {
+		out = append(out, ruleRow{Rule: r, Kind: kind(r), Alerts7d: counts[r.ID], MutedUntil: muted[r.ID]})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Severity != out[j].Severity {
+			return out[i].Severity > out[j].Severity
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (s *Server) rulesPage(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.ruleRows(r.Context())
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.render(w, "rules", map[string]any{"Rules": rows})
+}
+
+func (s *Server) findRule(ctx context.Context, id string) (*ruleRow, error) {
+	rows, err := s.ruleRows(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].ID == id {
+			return &rows[i], nil
+		}
+	}
+	return nil, nil
+}
+
+var testWindows = []struct {
+	Key   string
+	Label string
+	D     time.Duration
+}{{"24h", "senaste dygnet", 24 * time.Hour}, {"72h", "senaste 3 dygnen", 72 * time.Hour}, {"168h", "senaste veckan", 7 * 24 * time.Hour}}
+
+// maxReplay bounds how many events a test in the browser replays, so a
+// click cannot exhaust the container's memory.
+const maxReplay = 200_000
+
+func (s *Server) ruleDetail(w http.ResponseWriter, r *http.Request) {
+	row, err := s.findRule(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if row == nil {
+		http.NotFound(w, r)
+		return
+	}
+	data := map[string]any{"Rule": row, "Windows": testWindows}
+	if key := r.URL.Query().Get("test"); key != "" {
+		for _, win := range testWindows {
+			if win.Key != key {
+				continue
+			}
+			evs, err := s.cfg.Events.Search(r.Context(), store.Query{Since: s.cfg.now().Add(-win.D), Limit: maxReplay})
+			if err != nil {
+				s.fail(w, err)
+				return
+			}
+			test := *row.Rule
+			test.Disabled = false
+			data["Tested"] = win.Label
+			data["Replayed"] = len(evs)
+			data["Truncated"] = len(evs) == maxReplay
+			data["Results"] = rules.Replay([]*rules.Rule{&test}, evs)
+		}
+	}
+	s.render(w, "rule", data)
+}
+
+func (s *Server) ruleMute(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	row, err := s.findRule(r.Context(), id)
+	if err != nil || row == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var until time.Time
+	if h := r.PostFormValue("hours"); h != "0" {
+		n, err := strconv.Atoi(h)
+		if err != nil || n < 1 || n > 24*30 {
+			http.Error(w, "ogiltig tid", http.StatusBadRequest)
+			return
+		}
+		until = s.cfg.now().Add(time.Duration(n) * time.Hour)
+	}
+	if err := s.cfg.Alerts.Mute(r.Context(), id, until); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/rules/"+url.PathEscape(id), http.StatusSeeOther)
+}
+
+func (s *Server) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	since, err := time.ParseDuration(q.Get("since"))
+	if err != nil || since <= 0 {
+		since = 24 * time.Hour
+	}
+	data := map[string]any{"Q": q.Get("q"), "Host": q.Get("host"), "App": q.Get("app"), "Since": since.String()}
+	if q.Has("q") || q.Has("host") || q.Has("app") {
+		evs, err := s.cfg.Events.Search(r.Context(), store.Query{
+			Text: q.Get("q"), Host: q.Get("host"), App: q.Get("app"),
+			Since: s.cfg.now().Add(-since), Limit: 500,
+		})
+		if err != nil {
+			// Usually an FTS5 syntax error; show it instead of a 500.
+			data["Error"] = err.Error()
+		}
+		data["Results"] = evs
+		data["Searched"] = true
+	}
+	s.render(w, "search", data)
+}

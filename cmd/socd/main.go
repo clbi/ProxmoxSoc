@@ -28,6 +28,8 @@ func main() {
 		err = rulesCmd(os.Args[2:], os.Stdout)
 	case "alerts":
 		err = alertsCmd(os.Args[2:], os.Stdout)
+	case "web-passwd":
+		err = webPasswd(os.Args[2:])
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -50,6 +52,7 @@ commands:
   search   search stored events
   rules    check rules, or test them against stored events
   alerts   list and acknowledge alerts
+  web-passwd  set the password for the web interface
   version  print version
 
 Run "socd <command> -h" for flags.
