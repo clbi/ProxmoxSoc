@@ -1,0 +1,35 @@
+[Unit]
+Description=socd - SIEM för hemmiljön
+Documentation=https://github.com/clbi/ProxmoxSoc
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=socd
+Group=socd
+EnvironmentFile=-/etc/default/socd
+# Håller Go:s skräpsamlare inom budgeten (containern har ca 1 GB).
+Environment=GOMEMLIMIT=300MiB
+ExecStart=/usr/local/bin/socd serve -data /var/lib/socd $SOCD_ARGS
+Restart=on-failure
+RestartSec=5s
+StateDirectory=socd
+StateDirectoryMode=0750
+MemoryMax=600M
+
+# Härdning. Kräver nesting=1 på containern.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

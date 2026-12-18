@@ -1,0 +1,115 @@
+# Driftsättning av socd (fas 1)
+
+Det här tar dig från noll till att loggar från Proxmox-värden, Caddy-containern och UniFi-gatewayen går att söka fram i socd.
+
+```
+Proxmox-värd ─┐
+Caddy (LXC)  ─┼── rsyslog, TLS + klientcert, 6514/tcp ──► socd (LXC, 768 MB RAM)
+Andra VM/LXC ─┘                                            ▲
+UDR ──────────────── syslog, UDP 5514 ─────────────────────┘
+```
+
+## 1. Bygg binären
+
+På en dator med Go 1.26 eller senare:
+
+```sh
+make build            # ger bin/socd-linux-amd64 (statisk, inga beroenden)
+```
+
+Kopiera sedan repot, med `bin/`, till Proxmox-värden, till exempel med `scp -r`.
+
+## 2. Skapa CA:n
+
+På Proxmox-värden. CA-nyckeln stannar i `/root/socd-pki` och kopieras aldrig in i socd-containern.
+
+```sh
+./deploy/pki/socd-pki.sh init
+```
+
+## 3. Skapa socd-containern
+
+```sh
+CTID=210 IP=192.168.1.20/24 GW=192.168.1.1 ./deploy/proxmox/create-socd-lxc.sh
+```
+
+Skriptet skapar en opriviligierad Debian 13-container (768 MB RAM, 256 MB swap, 50 GB disk och `nesting=1`). Det skapar också servercertifikat för containerns IP och namnet `socd`, installerar socd som systemd-tjänst och startar den. Alla inställningar står överst i skriptet.
+
+Kontrollera att socd är igång:
+
+```sh
+pct exec 210 -- systemctl status socd
+pct exec 210 -- journalctl -u socd -n 20
+```
+
+## 4. Koppla in en Linux-maskin (Proxmox-värden, Caddy och andra VM:ar/LXC)
+
+Gör så här för varje maskin. `<namn>` blir certifikatets CN och syns i socd som `cn=<namn>`.
+
+**På Proxmox-värden:** skapa ett klientcertifikat.
+
+```sh
+./deploy/pki/socd-pki.sh client <namn>
+```
+
+**På maskinen:** installera rsyslog med TLS-stöd och lägg på plats certifikat och konfiguration. För en LXC kan du köra kommandona med `pct exec <ctid> --` och kopiera filer med `pct push`.
+
+```sh
+apt install -y rsyslog rsyslog-gnutls
+install -d -m 0700 /etc/rsyslog-socd
+# kopiera ca.crt, client.crt och client.key från /root/socd-pki/<namn>/ till /etc/rsyslog-socd/
+chmod 0600 /etc/rsyslog-socd/client.key
+sed 's/SOCD_HOST/192.168.1.20/' deploy/rsyslog/60-socd.conf > /etc/rsyslog.d/60-socd.conf
+rsyslogd -N1 && systemctl restart rsyslog
+```
+
+**Testa:**
+
+```sh
+logger -t soctest "hej från $(hostname)"
+# i socd-containern:
+socd search -since 5m soctest
+```
+
+Om testraden inte kommer fram läser rsyslog troligen inte journald. Sätt då `ForwardToSyslog=yes` i `/etc/systemd/journald.conf` och kör `systemctl restart systemd-journald rsyslog`.
+
+### Proxmox-värden
+
+Proxmox-värden är en vanlig Debian-maskin, så stegen ovan gäller även där. SSH-inloggningar, inloggningar i webbgränssnittet (`pvedaemon`), `pveproxy` och tasks hamnar i journald och följer med automatiskt.
+
+### Caddy
+
+Caddys accesslogg är inte påslagen som standard. Lägg till följande i varje site-block i Caddyfile, så hamnar loggen i journald som JSON:
+
+```
+log {
+	output stderr
+	format json
+}
+```
+
+Ladda om Caddy och kontrollera med `socd search -app caddy -since 10m`.
+
+## 5. Koppla in UniFi-gatewayen (UDR)
+
+UDR kan inte skicka syslog över TLS, så den skickar över UDP till port 5514. Det fungerar så länge den och socd ligger på samma lokala nät.
+
+I UniFi Network: **Settings → Control Plane → Integrations → Activity Logging (Syslog)**. Välj **SIEM Server** och ange socd-containerns IP och port `5514`. Menyn kan heta lite olika beroende på version av UniFi Network.
+
+Kontrollera med `socd search -since 10m -host <UDR:ns namn>`, eller sök utan `-host` och se vilket värdnamn som dyker upp.
+
+## Söka
+
+```sh
+socd search -since 1h                               # allt senaste timmen
+socd search -app sshd Failed AND password           # fritext (SQLite FTS5)
+socd search -host pve -app pvedaemon -since 24h
+socd search -json -since 1h | jq .                   # JSON
+```
+
+## Drift
+
+- Data ligger i `/var/lib/socd`, en fil per dygn (UTC). Filer äldre än `-retention-days` (standard 90) raderas automatiskt.
+- Flaggor ändras i `/etc/default/socd`, följt av `systemctl restart socd`.
+- socd loggar statistik (mottagna, lagrade och tappade händelser) en gång i timmen: `journalctl -u socd | grep stats`.
+- Backup: ta med containern i Proxmox ordinarie backupjobb.

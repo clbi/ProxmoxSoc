@@ -1,0 +1,49 @@
+// Command socd is a small SIEM for a home Proxmox environment.
+//
+//	socd serve   receive syslog and store it
+//	socd search  search stored events
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		usage()
+		os.Exit(2)
+	}
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = serve(os.Args[2:])
+	case "search":
+		err = search(os.Args[2:], os.Stdout)
+	case "version":
+		fmt.Println(version)
+	case "-h", "--help", "help":
+		usage()
+	default:
+		usage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "socd:", err)
+		os.Exit(1)
+	}
+}
+
+func usage() {
+	fmt.Fprint(os.Stderr, `usage: socd <command> [flags]
+
+commands:
+  serve    receive syslog and store it
+  search   search stored events
+  version  print version
+
+Run "socd <command> -h" for flags.
+`)
+}

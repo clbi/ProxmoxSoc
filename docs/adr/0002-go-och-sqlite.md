@@ -1,6 +1,6 @@
 # 0002: Go och SQLite för socd
 
-Datum: 2026-12-18 · Status: föreslagen
+Datum: 2026-12-18 · Status: accepterad (Claes valde Go 2026-12-18)
 
 ## Bakgrund
 socd ska ta emot loggar, lagra dem, köra regler och skicka larm inom ca 1 GB RAM, och vara lätt att driftsätta i en LXC.
