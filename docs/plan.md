@@ -1,115 +1,140 @@
-# Plan: SOC för Proxmox-hemmiljön
+# Plan: egen SIEM och SOC för Proxmox-hemmiljön
 
 Senast uppdaterad: 2026-12-18
 
 ## Mål
 
-Kunna se, och bli larmad om, det som är säkerhetsmässigt intressant i hemmiljön:
+Bygga en egen, lättviktig SIEM och SOC-funktion som övervakar:
 
-1. **Proxmox-värden**: inloggningar i webbgränssnittet och SSH, ändringar i `/etc/pve`, nya eller borttagna VM:ar/containrar, misslyckade backuper, root-aktivitet.
-2. **VM:ar och LXC-containrar (Linux)**: inloggningar, sudo, nya användare och SSH-nycklar, ändrade systemfiler, sårbara paket, misstänkta processer.
-3. **Larm** till telefonen när något allvarligt händer, och en översikt att titta på när man vill.
+1. **Proxmox-värden/-värdarna**: inloggningar i webbgränssnittet och SSH, ändringar i `/etc/pve`, nya eller borttagna VM:ar/containrar, nya användare och API-tokens, misslyckade backuper.
+2. **Linux-VM:ar och LXC-containrar**: inloggningar, sudo, nya användare och SSH-nycklar, ändrade systemfiler, sårbara paket.
+3. **Exponerade tjänster**: just nu Caddy-containern bakom NAT, som har högst prioritet.
+4. **Nätverket** via UniFi-gatewayens loggar och IDS/IPS-larm.
 
-Icke-mål till att börja med: Windows-klienter, full nätverks-IDS, 24/7-bevakning.
+Larm går till **Home Assistant**, som skickar push till mobilen.
 
-## Rekommenderad stack: Wazuh
+## Ramar
 
-Wazuh (SIEM + XDR, öppen källkod) täcker det mesta direkt: agenter för Linux, loggsamling, filintegritet (FIM), sårbarhetsskanning, CIS-kontroller (SCA), regler och larm, samt dashboard.
-
-| Alternativ | Varför inte (nu) |
+| Ram | Värde |
 |---|---|
-| Security Onion | Nätverksfokuserad och tung (16 GB+ RAM). Kan bli aktuell i fas 5. |
-| Elastic / ELK | Mer bygga själv, detektionsregler kräver mer arbete. |
-| Grafana Loki / Graylog | Bra för loggar, men saknar färdig detektion, FIM och sårbarhetsskanning. |
+| Resurser för SOC-delen | ca **1 GB RAM**, **50 GB disk** (en LXC eller liten VM) |
+| Nätverk | UniFi i hela nätet, inga VLAN än |
+| Exponerat | Caddy-container bakom NAT |
+| Larmkanal | Home Assistant (webhook → push) |
 
-**Version:** Wazuh 5.0.0 släpptes 15 december 2026. Förslaget är att börja på den senaste 4.14.x (stabil, väldokumenterad) och uppgradera till 5.x när ett par patchreleaser kommit. Avgörs i fas 1.
+Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösningar (Wazuh, ELK, Security Onion). Därför bygger vi en egen SIEM, se [ADR 0001](adr/0001-egen-siem.md).
 
 ## Arkitektur
 
 ```
-            ┌──────────────── Proxmox VE-värd ────────────────┐
-            │  wazuh-agent  (auth, pveproxy, tasks, /etc/pve)  │
-            │                                                  │
-            │  ┌─────────┐  ┌─────────┐  ┌──────────────────┐  │
-            │  │ VM      │  │ LXC     │  │ SOC-VM (Wazuh)   │  │
-            │  │ agent   │  │ agent   │  │ manager+indexer  │◄─┼── agenter (1514/1515)
-            │  └─────────┘  └─────────┘  │ +dashboard       │  │
-            │                            └────────┬─────────┘  │
-            └─────────────────────────────────────┼────────────┘
-                                                  ▼
-                                   Larm: ntfy / Telegram / e-post
-                                   (ev. Home Assistant)
+ Proxmox-värd        VM / LXC (t.ex. Caddy)       UniFi-gateway
+ journald→rsyslog    journald→rsyslog            syslog (CEF/IDS)
+ + soc-agent         + soc-agent
+      │                   │                           │
+      └──── syslog över TCP+TLS, agent över HTTPS ────┘
+                          ▼
+     ┌────────────── socd (en LXC, ≤ 1 GB RAM) ───────────────┐
+     │ Ingest  →  Parsers  →  Lagring (SQLite + FTS5)          │
+     │                 │                                       │
+     │                 ▼                                       │
+     │           Detektionsmotor (YAML-regler) → Larm ─────────┼──► Home Assistant
+     │                                                         │     webhook → push
+     │ Proxmox API-poller (tasks, users, tokens, cluster log)  │
+     │ Webb-UI: sök, larm, källor                              │
+     └─────────────────────────────────────────────────────────┘
 ```
 
-- **SOC-VM:** Debian/Ubuntu, 4 vCPU, 8 GB RAM (helst mer), 100 GB disk. Wazuh all-in-one.
-- **Nätverk:** SOC-VM:en på ett eget managementnät/VLAN om det finns. Dashboard bara nåbar internt (eller via VPN). Agenter pratar med 1514/tcp och 1515/tcp.
-- **Känd svaghet:** SOC:en körs på samma värd som den övervakar. Om värden komprometteras kan loggarna manipuleras. Åtgärdas på sikt genom att skicka larm/loggkopia ut från värden (fas 6).
+### Komponenter
+
+- **socd** – en enda Go-binär ([ADR 0002](adr/0002-go-och-sqlite.md)):
+  - **Ingest:** syslog (RFC 5424/3164) över TCP med TLS, plus ett HTTP-API för agenten.
+  - **Parsers:** gör om råa rader till normaliserade händelser (tid, värd, källa, typ, användare, käll-IP, utfall, rådata).
+  - **Lagring:** SQLite i WAL-läge, FTS5 för fritextsök, partitionering per dag så att retention blir billig (radera gamla dagar).
+  - **Detektionsmotor:** regler i YAML. Stöd för enkel matchning, tröskel inom ett tidsfönster ("5 misslyckade inloggningar på 2 min") och "första gången" ("root-inloggning från ny IP"). Sigma-kompatibel delmängd är ett senare mål.
+  - **Larm:** deduplicering och undertryckning, sedan till HA-webhook. Allvarlighetsgrad styr om det blir push eller bara loggas.
+  - **Proxmox-poller:** läser API:t med en token som bara har läsrättigheter.
+  - **Webb-UI:** enkel sida för sök, larm (kvittera/stäng) och källöversikt.
+  - **Självövervakning:** larmar om en källa slutar skicka (tystnad är också ett larm).
+- **Loggskickning:** inbyggd `rsyslog` på varje maskin, inget extra att installera i början.
+- **soc-agent** (senare fas): liten Go-binär för det syslog inte ger, som filintegritet (FIM), paketlista för sårbarhetsmatchning och lyssnande portar.
+
+### Budget
+
+| Del | RAM (mål) |
+|---|---|
+| socd inkl. SQLite-cache | 150–300 MB |
+| OS (Debian LXC) | ca 100 MB |
+| Marginal | resten |
+
+En hemmiljö skapar i storleksordningen 50–300 MB loggar per dygn. Med komprimering av äldre dagar räcker 50 GB till 90 dagars retention med god marginal. Vi mäter i fas 1 och justerar.
 
 ## Faser
 
-### Fas 0 – Inventering (ca 1 kväll)
-- Lista värd(ar), VM:ar och containrar: namn, OS, syfte, exponerade tjänster (`docs/inventory.md`).
-- Vilka tjänster är nåbara från internet? Dessa prioriteras.
-- Kontrollera lediga resurser på värden (RAM, disk) för SOC-VM:en.
-- Bestäm larmkanal.
+Varje fas ska ge något som fungerar från början till slut.
 
-### Fas 1 – Grunden: SOC-VM med Wazuh (1–2 kvällar)
-- Skapa VM, installera Wazuh all-in-one.
-- Byt standardlösenord, sätt upp backup av VM:en i Proxmox.
-- Lägg konfiguration (ossec.conf-utdrag, egna regler, decoders) i det här repot.
+### Fas 0 – Inventering och hotbild (1 kväll)
+- `docs/inventory.md`: värdar, VM:ar, containrar, OS, syfte och vad som är exponerat.
+- Hotbild: vad vill vi kunna upptäcka? Caddy först.
 
-### Fas 2 – Agenter och loggsamling (1–2 kvällar)
-- **Proxmox-värden:** Wazuh-agent (Debian-baserad). Samla in:
-  - journald / `auth.log` (SSH, `pvedaemon`-inloggningar i webbgränssnittet)
-  - `/var/log/pveproxy/access.log` (API/webbanrop)
-  - `/var/log/pve/tasks/` (skapa/ta bort/starta VM, backupjobb)
-  - auditd för root-kommandon (`execve`) – valfritt, kan ge mycket brus
-- **VM:ar:** Wazuh-agent i varje VM.
-- **LXC:** Agent i varje container (fungerar i unprivilegierade containrar). För små/kortlivade containrar räcker ibland värdens perspektiv.
-- Automatisera agentinstallationen med Ansible (`ansible/`) så att nya maskiner kommer med direkt.
+### Fas 1 – Samla in och söka (MVP)
+- socd: syslog-ingest över TCP+TLS, rådata till SQLite, CLI-sök.
+- rsyslog-vidarebefordran från Proxmox-värden och Caddy-containern.
+- Klart när: en SSH-inloggning på Proxmox går att söka fram i socd inom några sekunder.
 
-### Fas 3 – Detektion (löpande)
-- **FIM** på `/etc/pve`, `/etc`, `/root/.ssh`, `~/.ssh/authorized_keys`, `/etc/sudoers*`, cron.
-- **Egna regler** (`wazuh/rules/`) för Proxmox:
-  - misslyckade inloggningar i webbgränssnittet (brute force)
-  - lyckad root@pam-inloggning från ny IP
-  - VM/CT skapad, raderad eller migrerad
-  - backupjobb misslyckat
-  - ny API-token eller användare i PVE
-- **Sårbarhetsskanning** och **SCA** (CIS Debian/Ubuntu) på alla agenter.
-- Justera bort brus efter en vecka i drift.
+### Fas 2 – Parsers
+- sshd, sudo, useradd/usermod, `pvedaemon`/`pveproxy`, Caddys JSON-accesslogg, UniFi.
+- Testfall: riktiga (anonymiserade) loggrader under `testdata/`, och varje parser testas mot dem.
 
-### Fas 4 – Larm och respons (1 kväll)
-- Integration till vald kanal för larm med nivå ≥ 10 (ntfy, Telegram eller e-post).
-- Ev. Home Assistant-notis via webhook.
-- Active response: blockera IP efter upprepade misslyckade inloggningar (försiktigt, testa först).
-- Enkel rutin: vad gör jag när larmet kommer? (`docs/runbooks/`)
+### Fas 3 – Detektion och larm till HA
+- Regelmotor och de första reglerna:
+  - bruteforce mot SSH eller Proxmox-webben
+  - lyckad root-inloggning från ny IP
+  - Caddy: skanning (många 404:or), kända attacksökvägar (`/.env`, `/wp-admin`, `../`), toppar i 4xx/5xx
+  - ny användare eller ny SSH-nyckel
+  - UniFi IDS/IPS-larm
+  - en källa har varit tyst längre än X minuter
+- HA: webhook-automation som skickar push, med allvarlighetsgrad i notisen.
+- Klart när: ett simulerat bruteforce-försök ger en push på mobilen.
 
-### Fas 5 – Nätverk (valfritt, senare)
-- Proxmox-brandväggens loggar in i Wazuh.
-- Suricata på brandväggen (t.ex. OPNsense/pfSense) eller på en spegelport/brygga, med eve.json till Wazuh.
-- DNS-loggar (Pi-hole/AdGuard) för att hitta misstänkta uppslag.
+### Fas 4 – Proxmox API-poller
+- Händelser från API:t: VM/CT skapad, raderad eller migrerad, backupjobb misslyckat, ny användare, token eller ACL-ändring.
+- Inventering hålls uppdaterad automatiskt från API:t.
 
-### Fas 6 – Drift och mognad
-- Retention: t.ex. 30–90 dagar, ILM-policy i indexern.
-- Kopia av larm/loggar utanför värden (annan maskin, NAS eller molnlagring).
-- Testa detektionen regelbundet (t.ex. Atomic Red Team-tester, ett par SSH-bruteforce-försök).
-- Månatlig genomgång: sårbarheter, SCA-resultat, uppdateringar.
+### Fas 5 – soc-agent
+- FIM på `/etc/pve`, `/etc`, `~/.ssh/authorized_keys`, `/etc/sudoers*` och cron.
+- Paketlista matchas mot sårbarhetsdata (Debian Security Tracker / OSV).
+- Lyssnande portar och nya processer som lyssnar.
+
+### Fas 6 – Webb-UI och drift
+- Sök, larmlista och källöversikt.
+- Retention, komprimering, backup av databasen.
+- Kopia av larm utanför värden (HA ligger redan utanför socd).
+- Regelbundna tester: spela upp attackloggar och kontrollera att rätt larm kommer.
+
+### Senare
+- VLAN i UniFi: eget nät för management/SOC och ett DMZ för Caddy.
+- Sigma-regler, korrelation över flera källor, fler källor (DNS, Proxmox-brandväggen).
+- Eventuellt en andra Proxmox-nod.
 
 ## Repostruktur (förslag)
 
 ```
-docs/            plan, inventering, runbooks
-ansible/         installation av SOC-VM och agenter
-wazuh/rules/     egna regler (Proxmox m.m.)
-wazuh/decoders/  egna decoders (pveproxy, tasks)
-wazuh/config/    utdrag ur ossec.conf / agent.conf
+cmd/socd/          huvudprogrammet
+cmd/soc-agent/     agenten (fas 5)
+internal/ingest/   syslog och HTTP
+internal/parse/    en parser per källa
+internal/store/    SQLite
+internal/detect/   regelmotor
+internal/alert/    Home Assistant m.m.
+rules/             detektionsregler (YAML)
+testdata/          exempelloggar
+deploy/            LXC-uppsättning, rsyslog-konfig, systemd
+docs/              plan, ADR:er, inventering, runbooks
 ```
 
 ## Öppna frågor
 
-1. Hur mycket RAM och disk finns ledigt på Proxmox-värden? En eller flera noder?
-2. Finns VLAN/separat managementnät, och vilken brandvägg/router används?
-3. Vilka tjänster är exponerade mot internet?
-4. Vilken larmkanal föredras: ntfy, Telegram, e-post eller Home Assistant?
-5. Ansible för automation, eller manuell installation i början?
+1. Stämmer det att SOC-delen ska rymmas i ca 1 GB RAM och 50 GB disk, och ska den köras på nuvarande Proxmox eller på den nya noden?
+2. Vilken UniFi-gateway har du (UDM, UCG, USG)? Det avgör hur syslog och IDS-larm kan skickas.
+3. Körs Caddy direkt i en LXC eller i Docker inuti en container/VM?
+4. Är Go okej som språk ([ADR 0002](adr/0002-go-och-sqlite.md)), eller föredrar du något annat?
