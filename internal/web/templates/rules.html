@@ -13,7 +13,7 @@
   {{range .Rules}}
   <tr {{if .Disabled}}class="silent"{{end}}>
     <td><span class="pill {{sevclass .Severity}}"><i></i>{{.Severity}}</span></td>
-    <td><a class="strong" href="/rules/{{.ID}}">{{.ID}}</a><div class="muted small">{{.Title}}</div></td>
+    <td><a class="strong" href="/rules/{{.ID}}">{{.ID}}</a>{{if .Sigma}} <span class="chip sigma">Sigma</span>{{end}}<div class="muted small">{{.Title}}</div></td>
     <td><span class="chip">{{.Kind}}</span></td>
     <td class="num">{{if .Alerts7d}}<b>{{.Alerts7d}}</b>{{else}}<span class="muted">0</span>{{end}}</td>
     <td>{{if .Disabled}}<span class="status-tag st-closed">avstängd</span>{{else if not .MutedUntil.IsZero}}<span class="status-tag st-muted">tystad</span>{{else}}<span class="status-tag st-on">på</span>{{end}}</td>

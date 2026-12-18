@@ -1,0 +1,46 @@
+## auditd-regler för socd på Proxmox-värden (eller en annan Linux-maskin).
+## Installera: apt install auditd audispd-plugins
+##   cp 50-socd.rules /etc/audit/rules.d/ && augenrules --load
+##   sed -i 's/^active = no/active = yes/' /etc/audit/plugins.d/syslog.conf
+##   systemctl restart auditd
+## Händelserna går då via syslog (app "audisp-syslog") till socd.
+##
+## Reglerna är valda för att ge lite volym: bara kommandon från inloggade
+## människor loggas, inte allt som demoner och containrar startar.
+
+## Kommandon som körs av en inloggad användare (auid satt). Demoner och
+## containerprocesser har inget auid och loggas inte.
+-a always,exit -F arch=b64 -S execve -F auid>=0 -F auid!=unset -k socd_exec
+
+## Konton och behörigheter
+-w /etc/passwd -p wa -k socd_identity
+-w /etc/shadow -p wa -k socd_identity
+-w /etc/group -p wa -k socd_identity
+-w /etc/gshadow -p wa -k socd_identity
+-w /etc/sudoers -p wa -k socd_identity
+-w /etc/sudoers.d/ -p wa -k socd_identity
+-w /root/.ssh/ -p wa -k socd_rootkey
+-w /etc/ssh/sshd_config -p wa -k socd_sshd_config
+-w /etc/ssh/sshd_config.d/ -p wa -k socd_sshd_config
+
+## Kärnmoduler och preload (vanligt för rootkits och utbrytningar)
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k socd_modules
+-w /etc/ld.so.preload -p wa -k socd_ldpreload
+
+## Persistens
+-w /etc/cron.d/ -p wa -k socd_persist
+-w /etc/crontab -p wa -k socd_persist
+-w /var/spool/cron/ -p wa -k socd_persist
+-w /etc/systemd/system/ -p wa -k socd_persist
+
+## Containrar: konfiguration och namnrymder. setns/unshare från en
+## inloggad användare är ovanligt utanför "pct enter".
+-w /etc/pve/lxc/ -p wa -k socd_lxc_config
+-w /var/lib/lxc/ -p wa -k socd_lxc_config
+-w /usr/bin/nsenter -p x -k socd_nsenter
+-a always,exit -F arch=b64 -S setns,unshare -F auid!=unset -k socd_namespace
+-a always,exit -F arch=b64 -S ptrace -F a0=0x10 -k socd_ptrace
+
+## Ändringar i själva auditd
+-w /etc/audit/ -p wa -k socd_audit_config
+-w /sbin/auditctl -p x -k socd_audit_config

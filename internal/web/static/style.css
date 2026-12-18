@@ -369,3 +369,9 @@ main > *:nth-child(4) { animation-delay: .15s; } main > *:nth-child(5) { animati
   .table-card { overflow-x: auto; }
   .hero { flex-direction: column; }
 }
+
+/* ---------- Sigma ---------- */
+.chip.sigma { color: #c4b5fd; border-color: rgba(139, 92, 246, .4); background: rgba(139, 92, 246, .12); font-family: inherit; font-size: .7rem; margin-left: .35rem; }
+.card-head.refs { margin: 1.2rem 0 .5rem; }
+ul.refs { margin: 0; padding-left: 1.1rem; font-size: .82rem; word-break: break-all; }
+ul.refs li { margin: .2rem 0; }

@@ -26,6 +26,8 @@ func main() {
 		err = search(os.Args[2:], os.Stdout)
 	case "rules":
 		err = rulesCmd(os.Args[2:], os.Stdout)
+	case "sigma":
+		err = sigmaCmd(os.Args[2:], os.Stdout)
 	case "alerts":
 		err = alertsCmd(os.Args[2:], os.Stdout)
 	case "web-passwd":
@@ -51,6 +53,7 @@ commands:
   serve    receive syslog and store it
   search   search stored events
   rules    check rules, or test them against stored events
+  sigma    import Sigma rules (e.g. from SigmaHQ) that socd can run
   alerts   list and acknowledge alerts
   web-passwd  set the password for the web interface
   version  print version

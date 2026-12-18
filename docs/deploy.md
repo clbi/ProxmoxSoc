@@ -77,6 +77,22 @@ Om testraden inte kommer fram läser rsyslog troligen inte journald. Sätt då `
 
 Proxmox-värden är en vanlig Debian-maskin, så stegen ovan gäller även där. SSH-inloggningar, inloggningar i webbgränssnittet (`pvedaemon`) och tasks hamnar i journald och följer med automatiskt. Åtkomstloggen för webbgränssnittet och API:t (`/var/log/pveproxy/access.log`) hamnar däremot bara i en fil. Den läses med `imfile` i `deploy/rsyslog/61-socd-pve-host.conf`, som du lägger i `/etc/rsyslog.d/` på värden.
 
+### auditd på Proxmox-värden (valfritt, för privesc och container-utbrytning)
+
+Syslog visar inloggningar, sudo och kärnans AppArmor-nekanden, men inte vilka kommandon som körs eller vilka filer som ändras. För det behövs auditd på värden. `deploy/auditd/50-socd.rules` loggar kommandon från inloggade användare (inte demoner och containrar, så volymen blir liten), ändringar i konton, sudoers, SSH-nycklar, cron och systemd, laddning av kärnmoduler, `/etc/ld.so.preload`, containerkonfiguration, `nsenter`/`setns`/`unshare` och `ptrace`-attach.
+
+```sh
+apt install auditd audispd-plugins
+cp deploy/auditd/50-socd.rules /etc/audit/rules.d/
+augenrules --load
+sed -i 's/^active = no/active = yes/' /etc/audit/plugins.d/syslog.conf
+systemctl restart auditd
+```
+
+Händelserna når socd som `app audisp-syslog`. Reglerna matchar på nyckeln, t.ex. `key="socd_modules"`, och Sigma-reglerna för `service: auditd` fungerar också.
+
+När auditd körs hamnar AppArmor-nekanden i audit-loggen i stället för kärnloggen. De kommer ändå fram till socd via syslog-pluginen.
+
 ### Containrar utan syslog (OCI, distroless)
 
 OCI-containrar (till exempel en Caddy- eller distroless-app från en OCI-mall) har ofta varken rsyslog eller ett skal. De loggar i stället till konsolen. Låt Proxmox skriva konsolen till en fil, och låt rsyslog på värden läsa filen:
