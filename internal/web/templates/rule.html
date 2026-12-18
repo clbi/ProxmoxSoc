@@ -8,6 +8,7 @@
     <p>{{.Title}}</p>
     {{with .Description}}<p class="muted">{{.}}</p>{{end}}
     {{if .Tags}}<p>{{range .Tags}}<span class="chip">{{.}}</span> {{end}}</p>{{end}}
+    {{with .Sigma}}<p class="muted small">Sigma-regel{{with .Status}} · status {{.}}{{end}}{{with .Author}} · {{.}}{{end}}{{with .ID}} · <code>{{.}}</code>{{end}}</p>{{end}}
   </div>
 </div>
 <div class="stats">
@@ -26,7 +27,11 @@
       {{range $k, $v := .Where}}<tr><th>{{$k}} är</th><td>{{range $v}}<code>{{.}}</code> {{end}}</td></tr>{{end}}
       {{range $k, $v := .Regex}}<tr><th>{{$k}} matchar</th><td><code>{{$v}}</code></td></tr>{{end}}
       {{range $k, $v := .Exclude}}<tr><th>{{$k}} matchar inte</th><td><code>{{$v}}</code></td></tr>{{end}}
+      {{with .Sigma}}<tr><th>Sigma-villkor</th><td><code>{{.Condition}}</code></td></tr>
+      <tr><th>Loggkälla</th><td><code>{{.Logsource}}</code></td></tr>{{end}}
     </table>
+    {{with .Sigma}}{{if .References}}<div class="card-head refs"><h2>Referenser</h2></div>
+    <ul class="refs">{{range .References}}<li><a href="{{.}}" rel="noreferrer noopener" target="_blank">{{.}}</a></li>{{end}}</ul>{{end}}{{end}}
   </section>
   <section class="card">
     <div class="card-head"><h2>Push till Home Assistant</h2></div>

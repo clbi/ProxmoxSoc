@@ -53,7 +53,7 @@ Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösninga
   - **Ingest:** syslog (RFC 5424/3164) över TCP med TLS, plus ett HTTP-API för agenten.
   - **Parsers:** gör om råa rader till normaliserade händelser (tid, värd, källa, typ, användare, käll-IP, utfall, rådata).
   - **Lagring:** SQLite i WAL-läge, FTS5 för fritextsök, partitionering per dag så att retention blir billig (radera gamla dagar).
-  - **Detektionsmotor:** regler i YAML. Stöd för enkel matchning, tröskel inom ett tidsfönster ("5 misslyckade inloggningar på 2 min") och "första gången" ("root-inloggning från ny IP"). Sigma-kompatibel delmängd är ett senare mål.
+  - **Detektionsmotor:** regler i YAML. Stöd för enkel matchning, tröskel inom ett tidsfönster ("5 misslyckade inloggningar på 2 min") och "första gången" ("root-inloggning från ny IP"). Sigma-regler kan köras direkt och importeras från SigmaHQ (se docs/rules.md).
   - **Larm:** deduplicering och undertryckning, sedan till HA-webhook. Allvarlighetsgrad styr om det blir push eller bara loggas.
   - **Proxmox-poller:** läser API:t med en token som bara har läsrättigheter.
   - **Webb-UI:** enkel sida för sök, larm (kvittera/stäng) och källöversikt.
@@ -123,7 +123,7 @@ Varje fas ska ge något som fungerar från början till slut.
 
 ### Senare
 - VLAN i UniFi: eget nät för management/SOC och ett DMZ för Caddy.
-- Sigma-regler, korrelation över flera källor, fler källor (DNS, Proxmox-brandväggen).
+- Sigma-korrelationsregler, korrelation över flera källor, fler källor (DNS, Proxmox-brandväggen).
 - Eventuellt en andra Proxmox-nod.
 
 ## Repostruktur

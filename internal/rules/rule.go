@@ -7,6 +7,7 @@
 package rules
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -99,7 +100,10 @@ type Rule struct {
 	FirstSeen   *FirstSeen            `yaml:"first_seen"`
 	Suppress    Duration              `yaml:"suppress"` // no repeat alert for the same group within
 
-	File string `yaml:"-"`
+	File  string     `yaml:"-"`
+	Sigma *SigmaInfo `yaml:"-"` // set for rules loaded from Sigma files
+
+	sigma *sigmaDetection
 
 	where   map[string]map[string]bool
 	regex   map[string]*regexp.Regexp
@@ -144,7 +148,7 @@ func (r *Rule) compile() error {
 	if r.Title == "" {
 		return errors.New("title is required")
 	}
-	if len(r.Where) == 0 && len(r.Regex) == 0 {
+	if len(r.Where) == 0 && len(r.Regex) == 0 && r.sigma == nil {
 		return errors.New("needs at least one where or regex condition")
 	}
 	if r.Threshold != nil && r.FirstSeen != nil {
@@ -236,28 +240,57 @@ func LoadDir(dir string) ([]*Rule, error) {
 }
 
 func loadFile(path string) ([]*Rule, error) {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	dec := yaml.NewDecoder(f)
-	dec.KnownFields(true)
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var rules []*Rule
 	for i := 0; ; i++ {
-		var r Rule
-		err := dec.Decode(&r)
+		var doc yaml.Node
+		err := dec.Decode(&doc)
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
 			return nil, fmt.Errorf("%s: document %d: %w", path, i+1, err)
 		}
+		var r *Rule
+		if isSigma(&doc) {
+			r, err = fromSigma(&doc, path, i)
+			if err != nil {
+				return nil, fmt.Errorf("%s: document %d (Sigma): %w", path, i+1, err)
+			}
+		} else {
+			r, err = decodeNative(&doc)
+			if err != nil {
+				return nil, fmt.Errorf("%s: document %d: %w", path, i+1, err)
+			}
+		}
 		r.File = path
 		if err := r.compile(); err != nil {
 			return nil, fmt.Errorf("%s: rule %q: %w", path, r.ID, err)
 		}
-		rules = append(rules, &r)
+		rules = append(rules, r)
 	}
 	return rules, nil
 }
+
+// decodeNative decodes a socd rule strictly, rejecting unknown keys so
+// typos are caught.
+func decodeNative(doc *yaml.Node) (*Rule, error) {
+	b, err := yaml.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	var r Rule
+	if err := dec.Decode(&r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// LoadFile loads the rules in one file, socd or Sigma format.
+func LoadFile(path string) ([]*Rule, error) { return loadFile(path) }

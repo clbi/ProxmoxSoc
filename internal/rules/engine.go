@@ -145,6 +145,9 @@ func (r *Rule) Match(ev event.Event) (map[string]string, bool) {
 			return nil, false
 		}
 	}
+	if r.sigma != nil && !r.sigma.match(f) {
+		return nil, false
+	}
 	// Run regexes in a stable order so later ones can use groups from
 	// earlier ones deterministically.
 	names := make([]string, 0, len(r.regex))

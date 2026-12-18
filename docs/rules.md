@@ -54,6 +54,54 @@ socd alerts -ack 12                              # kvittera
 
 `rules test` ändrar ingenting. Den kör reglerna mot historiken och visar vilka larm som skulle ha kommit, så att du kan se hur mycket brus en ny regel ger innan den aktiveras.
 
+## Sigma-regler
+
+socd kan köra [Sigma](https://sigmahq.io)-regler direkt. Sigma är det öppna standardformatet för detektionsregler, och [SigmaHQ](https://github.com/SigmaHQ/sigma) har tusentals färdiga regler. Lägg Sigma-filerna oförändrade i regelkatalogen bredvid socd:s egna regler. En fil räknas som Sigma om den har `detection` eller `logsource`.
+
+Importera de regler som socd kan köra:
+
+```sh
+git clone --depth 1 https://github.com/SigmaHQ/sigma
+socd sigma import -dry-run sigma/rules sigma/rules-emerging-threats   # se vad som går
+socd sigma import -out rules/sigma -min-level medium sigma/rules sigma/rules-emerging-threats
+socd rules test -rules rules -since 7d                                # hur mycket larmar de?
+```
+
+`sigma import` kopierar bara regler vars loggkälla socd tar emot och som går att tolka, och skriver en sammanfattning över vad som hoppades över och varför. De flesta SigmaHQ-regler gäller Windows eller molntjänster och hoppas över.
+
+| Sigma `logsource` | Matchar socd-händelser med `app` |
+|---|---|
+| `product: linux` (utan service) och `service: syslog` | alla |
+| `service: sshd` | `sshd`, `sshd-session` |
+| `service: auth` | sshd, sudo, su, login, useradd, usermod, passwd m.fl. |
+| `service: sudo`, `cron`, `clamav`, `vsftpd`, `guacamole` | motsvarande program |
+| `service: auditd` | `auditd`, `audisp-syslog`, `audit`, `kernel` (kräver auditd på värden) |
+| `category: webserver` | `caddy`, `nginx`, `apache2`, `httpd` |
+
+Fält slås upp i den här ordningen: socd:s egna fält (`host`, `app`, `message` …), JSON i meddelandet (Caddys accesslogg, med punktnotation som `request.uri`), och sist `nyckel=värde`-par (auditd, AppArmor). Webbserverfälten i Sigma (`cs-method`, `c-uri`, `cs-uri-query`, `sc-status`, `c-ip`, `cs-user-agent` …) mappas mot Caddys JSON-fält. auditd hex-kodar argument med mellanslag, och socd avkodar dem.
+
+Stöds: nyckelord, fältvillkor, listor, jokertecken `*` och `?`, `and`/`or`/`not`, parenteser, `1 of`/`all of` med mönster och `them`, och modifierarna `contains`, `startswith`, `endswith`, `all`, `re` (med `i`, `m`, `s`), `cased`, `cidr`, `exists`, `lt`/`lte`/`gt`/`gte`, `base64`, `base64offset` och `windash`. Jämförelser är skiftlägesokänsliga som Sigma kräver.
+
+Stöds inte: korrelationsregler, gamla aggregeringar (`| count() > 5`, `timeframe`) och modifierare som `wide`/`utf16` och `expand`. Sådana filer ger ett tydligt fel.
+
+Sigma-nivån `level` blir socd:s `severity` (`informational` blir `info`). Regler med status `deprecated` eller `unsupported` läses in men är avstängda. Id i socd blir filnamnet, t.ex. `lnx_sshd_susp_ssh`. Titeln får värden efter sig, och för webbserverregler även klientadressen.
+
+En Sigma-regel larmar på varje träff, men högst en gång i timmen per värd, så att en skanning inte översvämmar Home Assistant. Vill du ändra det, eller använda tröskel och first_seen, lägg till socd:s egna attribut `socd:` i Sigma-filen. Sigma tillåter egna attribut, så filen är fortfarande giltig Sigma:
+
+```yaml
+socd:
+  id: web-sqli               # annat id än filnamnet
+  title: "SQL-injektion från {{c-ip}}"
+  severity: high             # skriver över level
+  suppress: 6h               # eller 0s via threshold/first_seen
+  regex:                     # plocka ut fält för gruppering
+    message: '"client_ip":"(?P<client_ip>[^"]+)"'
+  threshold: {count: 5, window: 10m, group_by: [client_ip]}
+  where: {host: [caddy]}     # begränsa vidare
+```
+
+SigmaHQ:s regler har licensen [Detection Rule License 1.1](https://github.com/SigmaHQ/Detection-Rule-License). Behåll `author` och `references` i filerna när du kopierar dem.
+
 ## Larm till Home Assistant
 
 Lägg webhook-adressen i `/etc/socd/ha-webhook` med rättigheterna `0640 root:socd`. Adressen innehåller ett hemligt id, så den ska inte ligga i git. socd skickar larm med `severity` på minst `-ha-min-severity` (standard `high`) som JSON:
