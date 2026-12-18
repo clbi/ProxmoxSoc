@@ -1,0 +1,6 @@
+# Exempelrader för parser-tester. Fiktiva adresser (RFC 5737) och värdnamn.
+<38>Dec 18 14:02:11 pve sshd[12345]: Failed password for root from 203.0.113.7 port 51234 ssh2
+<86>1 2026-12-18T14:02:11.123456+01:00 pve pvedaemon 1234 - - authentication failure; rhost=::ffff:192.168.1.50 user=root@pam msg=Authentication failure
+<30>1 2026-12-18T14:03:00+01:00 caddy caddy 211 - - {"level":"info","logger":"http.log.access","msg":"handled request","request":{"remote_ip":"198.51.100.4","method":"GET","uri":"/.env"},"status":404}
+<165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"] An application event log entry
+<86>2026-12-18T14:05:00.000000+01:00 web01 sudo: claes : TTY=pts/0 ; PWD=/home/claes ; USER=root ; COMMAND=/usr/bin/apt update

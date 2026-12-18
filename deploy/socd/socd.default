@@ -1,0 +1,6 @@
+# Flaggor till "socd serve". Se "socd serve -h".
+#
+# -tls        syslog över TLS (Proxmox, VM:ar och LXC via rsyslog)
+# -udp        syslog över UDP, bara för UniFi-gatewayen som inte kan TLS
+# -client-ca  kräver klientcertifikat från alla som skickar över TLS
+SOCD_ARGS="-tls :6514 -udp :5514 -cert /etc/socd/tls/server.crt -key /etc/socd/tls/server.key -client-ca /etc/socd/tls/ca.crt -retention-days 90"

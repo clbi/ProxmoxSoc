@@ -1,6 +1,6 @@
 # Plan: egen SIEM och SOC för Proxmox-hemmiljön
 
-Senast uppdaterad: 2026-12-18
+Senast uppdaterad: 2026-12-18 (fas 1)
 
 ## Mål
 
@@ -17,9 +17,10 @@ Larm går till **Home Assistant**, som skickar push till mobilen.
 
 | Ram | Värde |
 |---|---|
-| Resurser för SOC-delen | ca **1 GB RAM**, **50 GB disk** (en LXC eller liten VM) |
-| Nätverk | UniFi i hela nätet, inga VLAN än |
-| Exponerat | Caddy-container bakom NAT |
+| Resurser för SOC-delen | ca **1 GB RAM**, **50 GB disk** (en opriviligierad LXC) |
+| Nätverk | UniFi i hela nätet med en UniFi Dream Router (UDR), inga VLAN än |
+| Exponerat | Caddy, som körs direkt i en LXC bakom NAT |
+| Språk | Go |
 | Larmkanal | Home Assistant (webhook → push) |
 
 Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösningar (Wazuh, ELK, Security Onion). Därför bygger vi en egen SIEM, se [ADR 0001](adr/0001-egen-siem.md).
@@ -27,11 +28,13 @@ Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösninga
 ## Arkitektur
 
 ```
- Proxmox-värd        VM / LXC (t.ex. Caddy)       UniFi-gateway
- journald→rsyslog    journald→rsyslog            syslog (CEF/IDS)
+ Proxmox-värd        VM / LXC (t.ex. Caddy)       UDR
+ journald→rsyslog    journald→rsyslog            syslog (SIEM-läge)
  + soc-agent         + soc-agent
       │                   │                           │
-      └──── syslog över TCP+TLS, agent över HTTPS ────┘
+      └─ syslog TCP+TLS (6514), agent HTTPS ─┘   UDP 5514
+                          ▼                           │
+                          ◄───────────────────────────┘
                           ▼
      ┌────────────── socd (en LXC, ≤ 1 GB RAM) ───────────────┐
      │ Ingest  →  Parsers  →  Lagring (SQLite + FTS5)          │
@@ -76,9 +79,12 @@ Varje fas ska ge något som fungerar från början till slut.
 - `docs/inventory.md`: värdar, VM:ar, containrar, OS, syfte och vad som är exponerat.
 - Hotbild: vad vill vi kunna upptäcka? Caddy först.
 
-### Fas 1 – Samla in och söka (MVP)
-- socd: syslog-ingest över TCP+TLS, rådata till SQLite, CLI-sök.
-- rsyslog-vidarebefordran från Proxmox-värden och Caddy-containern.
+### Fas 1 – Samla in och söka (MVP) – kod klar, driftsättning återstår
+- socd: syslog-ingest över TLS med klientcertifikat (6514/tcp) och UDP för UDR (5514/udp), lagring i SQLite med en fil per dygn, fritextsök med `socd search`, automatisk retention.
+- rsyslog-vidarebefordran med diskbuffert från Proxmox-värden och Caddy-containern, samt UDR i SIEM-läge.
+- Egen liten CA för certifikaten.
+- Uppmätt: cirka 28 MB RSS, och 20 000 händelser tar cirka 5 MB disk.
+- Instruktioner: [deploy.md](deploy.md).
 - Klart när: en SSH-inloggning på Proxmox går att söka fram i socd inom några sekunder.
 
 ### Fas 2 – Parsers
@@ -116,12 +122,13 @@ Varje fas ska ge något som fungerar från början till slut.
 - Sigma-regler, korrelation över flera källor, fler källor (DNS, Proxmox-brandväggen).
 - Eventuellt en andra Proxmox-nod.
 
-## Repostruktur (förslag)
+## Repostruktur
 
 ```
 cmd/socd/          huvudprogrammet
 cmd/soc-agent/     agenten (fas 5)
-internal/ingest/   syslog och HTTP
+internal/ingest/   mottagning (TLS, TCP, UDP)
+internal/syslog/   syslog-format och inramning
 internal/parse/    en parser per källa
 internal/store/    SQLite
 internal/detect/   regelmotor
@@ -134,7 +141,5 @@ docs/              plan, ADR:er, inventering, runbooks
 
 ## Öppna frågor
 
-1. Stämmer det att SOC-delen ska rymmas i ca 1 GB RAM och 50 GB disk, och ska den köras på nuvarande Proxmox eller på den nya noden?
-2. Vilken UniFi-gateway har du (UDM, UCG, USG)? Det avgör hur syslog och IDS-larm kan skickas.
-3. Körs Caddy direkt i en LXC eller i Docker inuti en container/VM?
-4. Är Go okej som språk ([ADR 0002](adr/0002-go-och-sqlite.md)), eller föredrar du något annat?
+1. Ska socd köras på nuvarande Proxmox-nod eller på den nya?
+2. Fyll i [inventory.md](inventory.md), särskilt vilka portar som är vidarebefordrade till Caddy.
