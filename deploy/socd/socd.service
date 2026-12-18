@@ -8,15 +8,15 @@ Wants=network-online.target
 User=socd
 Group=socd
 EnvironmentFile=-/etc/default/socd
-# Håller Go:s skräpsamlare inom budgeten (containern har ca 1 GB).
-Environment=GOMEMLIMIT=300MiB
+# Håller Go:s skräpsamlare inom budgeten (containern har 512 MiB).
+Environment=GOMEMLIMIT=200MiB
 ExecStart=/usr/local/bin/socd serve -data /var/lib/socd $SOCD_ARGS
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s
 StateDirectory=socd
 StateDirectoryMode=0750
-MemoryMax=600M
+MemoryMax=400M
 
 # Härdning. Kräver nesting=1 på containern.
 NoNewPrivileges=yes

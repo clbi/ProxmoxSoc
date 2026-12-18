@@ -4,7 +4,7 @@ Det här tar dig från noll till att loggar från Proxmox-värden, Caddy-contain
 
 ```
 Proxmox-värd ─┐
-Caddy (LXC)  ─┼── rsyslog, TLS + klientcert, 6514/tcp ──► socd (LXC, 768 MB RAM)
+Caddy (LXC)  ─┼── rsyslog, TLS + klientcert, 6514/tcp ──► socd (LXC, 512 MiB RAM)
 Andra VM/LXC ─┘                                            ▲
 UDR ──────────────── syslog, UDP 5514 ─────────────────────┘
 ```
@@ -30,16 +30,16 @@ På Proxmox-värden. CA-nyckeln stannar i `/root/socd-pki` och kopieras aldrig i
 ## 3. Skapa socd-containern
 
 ```sh
-CTID=210 IP=192.168.1.20/24 GW=192.168.1.1 ./deploy/proxmox/create-socd-lxc.sh
+CTID=250 IP=192.168.1.20/24 GW=192.168.1.1 ./deploy/proxmox/create-socd-lxc.sh
 ```
 
-Skriptet skapar en opriviligierad Debian 13-container (768 MB RAM, 256 MB swap, 50 GB disk och `nesting=1`). Det skapar också servercertifikat för containerns IP och namnet `socd`, installerar socd som systemd-tjänst och startar den. Alla inställningar står överst i skriptet.
+Skriptet skapar en opriviligierad Debian 13-container (512 MiB RAM, 256 MiB swap, 50 GB disk och `nesting=1`). Det skapar också servercertifikat för containerns IP och namnet `socd`, installerar socd som systemd-tjänst och startar den. Alla inställningar står överst i skriptet. `CTID` måste anges och vara ledigt (kolla med `pct list`).
 
 Kontrollera att socd är igång:
 
 ```sh
-pct exec 210 -- systemctl status socd
-pct exec 210 -- journalctl -u socd -n 20
+pct exec 250 -- systemctl status socd
+pct exec 250 -- journalctl -u socd -n 20
 ```
 
 ## 4. Koppla in en Linux-maskin (Proxmox-värden, Caddy och andra VM:ar/LXC)
@@ -75,7 +75,16 @@ Om testraden inte kommer fram läser rsyslog troligen inte journald. Sätt då `
 
 ### Proxmox-värden
 
-Proxmox-värden är en vanlig Debian-maskin, så stegen ovan gäller även där. SSH-inloggningar, inloggningar i webbgränssnittet (`pvedaemon`), `pveproxy` och tasks hamnar i journald och följer med automatiskt.
+Proxmox-värden är en vanlig Debian-maskin, så stegen ovan gäller även där. SSH-inloggningar, inloggningar i webbgränssnittet (`pvedaemon`) och tasks hamnar i journald och följer med automatiskt. Åtkomstloggen för webbgränssnittet och API:t (`/var/log/pveproxy/access.log`) hamnar däremot bara i en fil. Den läses med `imfile` i `deploy/rsyslog/61-socd-pve-host.conf`, som du lägger i `/etc/rsyslog.d/` på värden.
+
+### Containrar utan syslog (OCI, distroless)
+
+OCI-containrar (till exempel en Caddy- eller distroless-app från en OCI-mall) har ofta varken rsyslog eller ett skal. De loggar i stället till konsolen. Låt Proxmox skriva konsolen till en fil, och låt rsyslog på värden läsa filen:
+
+1. Lägg till `lxc.console.logfile: /var/log/lxc/<ctid>-console.log` i `/etc/pve/lxc/<ctid>.conf` och starta om containern.
+2. Lägg till en `imfile`-input per container på värden, med containerns namn som tagg. Se `deploy/rsyslog/61-socd-pve-host.conf`.
+
+Taggen blir `app` i socd, så att regler kan filtrera på till exempel `app: caddy`.
 
 ### Caddy
 

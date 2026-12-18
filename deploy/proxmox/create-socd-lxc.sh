@@ -5,17 +5,17 @@
 # först om du vill att servercertifikatet skapas automatiskt.
 #
 # Inställningar via miljövariabler, t.ex.:
-#   CTID=210 IP=192.168.1.20/24 GW=192.168.1.1 ./deploy/proxmox/create-socd-lxc.sh
+#   CTID=250 IP=192.168.1.20/24 GW=192.168.1.1 ./deploy/proxmox/create-socd-lxc.sh
 set -euo pipefail
 
-CTID="${CTID:-210}"
+CTID="${CTID:?Ange ett ledigt container-id, t.ex. CTID=250}"
 CT_HOSTNAME="${CT_HOSTNAME:-socd}"
 STORAGE="${STORAGE:-local-lvm}"
 TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 BRIDGE="${BRIDGE:-vmbr0}"
 IP="${IP:-dhcp}"
 GW="${GW:-}"
-MEMORY="${MEMORY:-768}"
+MEMORY="${MEMORY:-512}"
 SWAP="${SWAP:-256}"
 DISK_GB="${DISK_GB:-50}"
 CORES="${CORES:-1}"
