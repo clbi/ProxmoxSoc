@@ -1,10 +1,16 @@
 {{define "content"}}
-<section class="login">
-  <h1>socd</h1>
-  {{with .Error}}<p class="error">{{.}}</p>{{end}}
-  <form method="post" action="/login">
-    <label>Lösenord <input type="password" name="password" autocomplete="current-password" autofocus required></label>
-    <button>Logga in</button>
-  </form>
-</section>
+<div class="login-wrap">
+  <div class="glow g1"></div><div class="glow g2"></div>
+  <section class="login card">
+    <img src="/static/logo.svg" alt="" width="56" height="56">
+    <h1>Välkommen till socd</h1>
+    <p class="muted">Säkerhetsövervakning för din Proxmox-miljö</p>
+    {{with .Error}}<p class="alert-box">{{.}}</p>{{end}}
+    <form method="post" action="/login">
+      <label for="pw">Lösenord</label>
+      <input id="pw" type="password" name="password" autocomplete="current-password" autofocus required>
+      <button class="primary">Logga in</button>
+    </form>
+  </section>
+</div>
 {{end}}

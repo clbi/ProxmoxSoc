@@ -238,11 +238,6 @@ type sourceRow struct {
 	Silent bool
 }
 
-type bar struct {
-	X, Y, W, H int
-	Label      string
-}
-
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := s.cfg.now()
@@ -256,57 +251,80 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	latest, err := s.cfg.Alerts.List(ctx, alert.Query{Status: alert.StatusOpen, Limit: 10})
+	latest, err := s.cfg.Alerts.List(ctx, alert.Query{Status: alert.StatusOpen, Limit: 8})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	recent, err := s.cfg.Alerts.List(ctx, alert.Query{Since: now.Add(-24 * time.Hour), Limit: 1000})
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
 
 	var rows []sourceRow
-	silent := 0
+	hosts := map[string]bool{}
+	silentHosts := map[string]bool{}
 	for _, src := range sum.Sources {
 		row := sourceRow{SourceStat: src, Silent: now.Sub(src.Last) > s.cfg.SilentAfter}
-		if row.Silent {
+		rows = append(rows, row)
+		hosts[src.Host] = true
+		if !row.Silent {
+			silentHosts[src.Host] = false
+		} else if _, seen := silentHosts[src.Host]; !seen {
+			silentHosts[src.Host] = true
+		}
+	}
+	silent := 0
+	for _, isSilent := range silentHosts {
+		if isSilent {
 			silent++
 		}
-		rows = append(rows, row)
+	}
+	if len(rows) > 12 {
+		rows = rows[:12]
 	}
 
-	// Bar chart as SVG geometry; no scripts needed.
-	const chartW, chartH = 720, 120
-	var max int64 = 1
-	for _, b := range sum.Buckets {
-		if b.Count > max {
-			max = b.Count
-		}
-	}
-	var bars []bar
-	if n := len(sum.Buckets); n > 0 {
-		bw := chartW / n
-		for i, b := range sum.Buckets {
-			h := int(b.Count * (chartH - 4) / max)
-			if b.Count > 0 && h < 2 {
-				h = 2
-			}
-			bars = append(bars, bar{X: i * bw, Y: chartH - h, W: bw - 2, H: h,
-				Label: fmt.Sprintf("%s: %d", b.Start.Local().Format("15:04"), b.Count)})
-		}
-	}
-
-	sevs := []rules.Severity{rules.Critical, rules.High, rules.Medium, rules.Low, rules.Info}
+	sevs := []rules.Severity{rules.Critical, rules.High, rules.Medium, rules.Low}
 	type sevCount struct {
 		Severity rules.Severity
 		Count    int
 	}
 	var open []sevCount
+	openTotal := 0
 	for _, sv := range sevs {
 		open = append(open, sevCount{sv, counts[sv]})
+		openTotal += counts[sv]
 	}
 
+	var bySev [5]int
+	for _, a := range recent {
+		if a.Severity >= 0 && int(a.Severity) < len(bySev) {
+			bySev[a.Severity]++
+		}
+	}
+	var donutIn []donutInput
+	for _, sv := range sevs {
+		donutIn = append(donutIn, donutInput{Label: sv.String(), Class: "sev-" + sv.String(), Value: bySev[sv]})
+	}
+
+	healthy := len(hosts) - silent
 	s.render(w, "dashboard", map[string]any{
-		"Total": sum.Total, "Sources": rows, "Silent": silent,
-		"Bars": bars, "ChartW": chartW, "ChartH": chartH, "Max": max,
-		"Open": open, "Latest": latest,
+		"Total":      sum.Total,
+		"Sources":    rows,
+		"Hosts":      len(hosts),
+		"Silent":     silent,
+		"Healthy":    healthy,
+		"Ring":       ring(healthy, len(hosts)),
+		"Area":       areaChart(sum.Buckets, 760, 200),
+		"Spark":      sparkline(sum.Buckets, 120, 32),
+		"Open":       open,
+		"OpenTotal":  openTotal,
+		"Latest":     latest,
+		"Donut":      donut(donutIn),
+		"Alerts24h":  len(recent),
+		"TopSources": topAttackers(recent, 6),
+		"RuleCount":  len(s.cfg.Rules()),
 	})
 }
 

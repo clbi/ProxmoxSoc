@@ -3,24 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>socd</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 </head>
-<body>
-{{if ne .Page "login"}}
-<header>
-  <a class="brand" href="/">socd</a>
-  <nav>
-    <a href="/" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Översikt</a>
-    <a href="/alerts" {{if or (eq .Page "alerts") (eq .Page "alert")}}aria-current="page"{{end}}>Larm</a>
-    <a href="/rules" {{if or (eq .Page "rules") (eq .Page "rule")}}aria-current="page"{{end}}>Regler</a>
-    <a href="/search" {{if eq .Page "search"}}aria-current="page"{{end}}>Sök</a>
-  </nav>
-  <form method="post" action="/logout"><button class="link">Logga ut</button></form>
-</header>
-{{end}}
-<main>
+<body class="page-{{.Page}}">
+{{if eq .Page "login"}}
 {{template "content" .}}
-</main>
+{{else}}
+<div class="app">
+  <aside class="sidebar">
+    <a class="brand" href="/">
+      <img src="/static/logo.svg" alt="" width="28" height="28">
+      <span>socd<small>Proxmox SOC</small></span>
+    </a>
+    <nav>
+      <a href="/" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Översikt</a>
+      <a href="/alerts" {{if or (eq .Page "alerts") (eq .Page "alert")}}aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+        Larm</a>
+      <a href="/rules" {{if or (eq .Page "rules") (eq .Page "rule")}}aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>
+        Regler</a>
+      <a href="/search" {{if eq .Page "search"}}aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        Sök i loggar</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span class="live"><i></i> Live</span>
+      <form method="post" action="/logout"><button class="ghost">Logga ut</button></form>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <form method="get" action="/search" class="quicksearch">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" name="q" placeholder="Sök i alla loggar … t.ex. Failed AND password" aria-label="Sök">
+        <input type="hidden" name="since" value="24h0m0s">
+      </form>
+    </header>
+    <main>
+{{template "content" .}}
+    </main>
+  </div>
+</div>
+{{end}}
 </body>
 </html>
