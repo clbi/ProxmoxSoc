@@ -2,21 +2,77 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 )
 
-// CloudflarePusher creates and removes rules in Cloudflare. It is
+// CloudflareAPI creates and removes rules in Cloudflare. It is
 // *cloudflare.Client in production.
-type CloudflarePusher interface {
+type CloudflareAPI interface {
 	Push(ctx context.Context, s cloudflare.Suggestion, note string) (cloudflare.Ref, error)
 	Remove(ctx context.Context, r cloudflare.Ref) error
+	Verify(ctx context.Context) error
+}
+
+func newCloudflareClient(c cloudflare.Config) CloudflareAPI { return cloudflare.New(c) }
+
+// cfState is the Cloudflare connection in use; api is nil when none is
+// configured.
+type cfState struct {
+	mu      sync.RWMutex
+	api     CloudflareAPI
+	account string
+	hint    string // last characters of the token
+}
+
+func tokenHint(t string) string {
+	if len(t) <= 4 {
+		return "…"
+	}
+	return "…" + t[len(t)-4:]
+}
+
+// loadCloudflare reads CloudflareFile at start. A missing file leaves
+// Cloudflare off.
+func (s *Server) loadCloudflare() error {
+	if s.cfg.CloudflareFile == "" {
+		return nil
+	}
+	c, err := cloudflare.LoadConfig(s.cfg.CloudflareFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.setCloudflare(c)
+	return nil
+}
+
+func (s *Server) setCloudflare(c cloudflare.Config) {
+	s.cf.mu.Lock()
+	defer s.cf.mu.Unlock()
+	if c.Token == "" {
+		s.cf.api, s.cf.account, s.cf.hint = nil, "", ""
+		return
+	}
+	s.cf.api, s.cf.account, s.cf.hint = s.cfg.CloudflareClient(c), c.AccountID, tokenHint(c.Token)
+}
+
+func (s *Server) cloudflare() CloudflareAPI {
+	s.cf.mu.RLock()
+	defer s.cf.mu.RUnlock()
+	return s.cf.api
 }
 
 type cfSuggestion struct {
@@ -44,7 +100,7 @@ func (s *Server) cloudflareData(ctx context.Context, r *http.Request, a alert.St
 	return map[string]any{
 		"Suggestions": rows,
 		"Pushed":      pushed,
-		"Enabled":     s.cfg.Cloudflare != nil,
+		"Enabled":     s.cloudflare() != nil,
 		"Error":       q.Get("cferr"),
 		"Done":        q.Get("cf"),
 	}, nil
@@ -66,7 +122,8 @@ func (s *Server) cloudflarePush(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if s.cfg.Cloudflare == nil {
+	api := s.cloudflare()
+	if api == nil {
 		http.Error(w, "Cloudflare är inte konfigurerat", http.StatusConflict)
 		return
 	}
@@ -102,7 +159,7 @@ func (s *Server) cloudflarePush(w http.ResponseWriter, r *http.Request) {
 
 	now := s.cfg.now()
 	note := truncate(fmt.Sprintf("socd larm #%d (%s, %s): %s", id, key, now.UTC().Format(time.RFC3339), a.Title), 500)
-	ref, err := s.cfg.Cloudflare.Push(ctx, *sg, note)
+	ref, err := api.Push(ctx, *sg, note)
 	if err != nil {
 		s.cfg.Log.Error("cloudflare push", "alert", id, "key", key, "err", err)
 		s.auditMessage(ip, fmt.Sprintf("cloudflare push failed: %s (alert %d): %v", sg.Title, id, err))
@@ -140,13 +197,14 @@ func (s *Server) cloudflareRemove(w http.ResponseWriter, r *http.Request) {
 		cfRedirect(w, r, id, "cf", "Regeln är redan borttagen.")
 		return
 	}
-	if s.cfg.Cloudflare == nil {
+	api := s.cloudflare()
+	if api == nil {
 		http.Error(w, "Cloudflare är inte konfigurerat", http.StatusConflict)
 		return
 	}
 	ip := s.clientIP(r)
 	ref := cloudflare.Ref{Kind: rule.Kind, ScopeID: rule.ScopeID, RulesetID: rule.RulesetID, RuleID: rule.RuleID}
-	if err := s.cfg.Cloudflare.Remove(ctx, ref); err != nil {
+	if err := api.Remove(ctx, ref); err != nil {
 		s.cfg.Log.Error("cloudflare remove", "alert", id, "rule", rule.RuleID, "err", err)
 		cfRedirect(w, r, id, "cferr", err.Error())
 		return
@@ -166,4 +224,77 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+func (s *Server) cloudflareSettings(w http.ResponseWriter, r *http.Request) {
+	s.cf.mu.RLock()
+	data := map[string]any{
+		"Enabled": s.cf.api != nil, "Account": s.cf.account, "Hint": s.cf.hint,
+		"File": s.cfg.CloudflareFile, "Saved": r.URL.Query().Get("saved"),
+	}
+	s.cf.mu.RUnlock()
+	s.render(w, "cloudflare", data)
+}
+
+func (s *Server) cloudflareSave(w http.ResponseWriter, r *http.Request) {
+	ip := s.clientIP(r)
+	fail := func(msg string) {
+		s.cf.mu.RLock()
+		data := map[string]any{
+			"Enabled": s.cf.api != nil, "Account": s.cf.account, "Hint": s.cf.hint,
+			"File": s.cfg.CloudflareFile, "Error": msg, "FormAccount": r.PostFormValue("account_id"),
+		}
+		s.cf.mu.RUnlock()
+		w.WriteHeader(http.StatusBadRequest)
+		s.render(w, "cloudflare", data)
+	}
+	if s.cfg.CloudflareFile == "" {
+		fail("socd startades utan -cloudflare-file, så inställningen kan inte sparas.")
+		return
+	}
+	if r.PostFormValue("action") == "remove" {
+		if err := os.Remove(s.cfg.CloudflareFile); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fail("Kunde inte ta bort filen: " + err.Error())
+			return
+		}
+		s.setCloudflare(cloudflare.Config{})
+		s.cfg.Log.Info("cloudflare settings removed", "remote", ip)
+		s.auditMessage(ip, "cloudflare settings removed from "+ip)
+		http.Redirect(w, r, "/settings/cloudflare?saved=removed", http.StatusSeeOther)
+		return
+	}
+	c := cloudflare.Config{
+		AccountID: strings.ToLower(strings.TrimSpace(r.PostFormValue("account_id"))),
+		Token:     strings.TrimSpace(r.PostFormValue("token")),
+	}
+	if c.Token == "" {
+		// Keep the current token and change only the account.
+		s.cf.mu.RLock()
+		has := s.cf.api != nil
+		s.cf.mu.RUnlock()
+		if has {
+			if old, err := cloudflare.LoadConfig(s.cfg.CloudflareFile); err == nil {
+				c.Token = old.Token
+			}
+		}
+	}
+	if err := c.Valid(); err != nil {
+		fail(err.Error())
+		return
+	}
+	api := s.cfg.CloudflareClient(c)
+	if err := api.Verify(r.Context()); err != nil {
+		s.cfg.Log.Warn("cloudflare settings rejected", "remote", ip, "err", err)
+		s.auditMessage(ip, "cloudflare settings rejected from "+ip)
+		fail("Cloudflare godtog inte token: " + err.Error())
+		return
+	}
+	if err := cloudflare.SaveConfig(s.cfg.CloudflareFile, c); err != nil {
+		fail("Kunde inte spara: " + err.Error())
+		return
+	}
+	s.setCloudflare(c)
+	s.cfg.Log.Info("cloudflare settings saved", "remote", ip, "account", c.AccountID)
+	s.auditMessage(ip, "cloudflare settings saved from "+ip)
+	http.Redirect(w, r, "/settings/cloudflare?saved=ok", http.StatusSeeOther)
 }

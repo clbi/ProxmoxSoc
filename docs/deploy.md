@@ -181,21 +181,16 @@ Larmsidan föreslår regler i Cloudflare utifrån larmets fält, och skickar den
 - Varje skickad eller borttagen regel blir en händelse med `app: socd-web`: `cloudflare rule pushed: …` eller `cloudflare rule removed: …`.
 - Gratisplanen har plats för 5 custom rules per zon. IP Access rules har ett eget, större tak.
 
-Skapa en API-token i Cloudflare (**My Profile → API Tokens → Create Token → Custom token**) med:
+Anslut Cloudflare under **Cloudflare** i webbgränssnittets meny: klistra in konto-id och en API-token och klicka **Testa och spara**. socd provar token mot Cloudflare innan den sparas och slår på knapparna direkt, utan omstart. Token sparas i `/var/lib/socd/cloudflare` (0600, ägd av socd) och visas aldrig igen; ändra sökvägen med `-cloudflare-file`. Där kan du också ta bort token.
+
+Skapa token i Cloudflare under **My Profile → API Tokens → Create Token → Custom token** med:
 
 - **Account → Account Firewall Access Rules → Edit**
 - **Zone → Zone WAF → Edit**
 - **Zone → Zone → Read**
-- Zone Resources: alla zoner i kontot (eller de zoner socd får röra).
+- Account Resources: ditt konto. Zone Resources: alla zoner (eller de zoner socd får röra).
 
-Lägg den i containern tillsammans med kontots id (syns i Cloudflare-panelens adressrad och under **Account Home → Account details**):
-
-```sh
-pct exec <ctid> -- sh -c 'umask 027 && printf "token=%s\naccount_id=%s\n" "<token>" "<konto-id>" > /etc/socd/cloudflare && chgrp socd /etc/socd/cloudflare'
-pct exec <ctid> -- systemctl restart socd
-```
-
-Utan filen visas förslagen men knappen är avstängd. Annan sökväg anges med `-cloudflare-file`. socd behöver nå `api.cloudflare.com` på port 443.
+Konto-id syns i adressfältet på dash.cloudflare.com och under **Account Home → Account details**. Att spara eller ta bort token blir en händelse med `app: socd-web`. socd behöver nå `api.cloudflare.com` på port 443.
 
 ### Passkeys
 

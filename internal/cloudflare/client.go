@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -277,3 +279,70 @@ func (c *Client) zoneFor(ctx context.Context, host string) (string, error) {
 	}
 	return "", fmt.Errorf("cloudflare: ingen zon i kontot för %s", host)
 }
+
+// Valid reports whether the config looks right before it is tried: an
+// account id of 32 hex digits and a token without spaces or line breaks.
+func (c Config) Valid() error {
+	if !accountID.MatchString(c.AccountID) {
+		return errors.New("konto-id ska vara 32 tecken 0-9 och a-f")
+	}
+	if !apiToken.MatchString(c.Token) {
+		return errors.New("token ska vara 20–200 tecken: bokstäver, siffror, - och _")
+	}
+	return nil
+}
+
+var (
+	accountID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	apiToken  = regexp.MustCompile(`^[A-Za-z0-9_-]{20,200}$`)
+)
+
+// SaveConfig writes the config so that LoadConfig reads it back. The file
+// is replaced atomically and only its owner can read it.
+func SaveConfig(path string, c Config) error {
+	if err := c.Valid(); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".cloudflare-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := fmt.Fprintf(tmp, "token=%s\naccount_id=%s\n", c.Token, c.AccountID); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+// Verify checks that the token works and may read the account's IP Access
+// rules and its zones.
+func (c *Client) Verify(ctx context.Context) error {
+	var rules []json.RawMessage
+	if err := c.do(ctx, http.MethodGet, "/accounts/"+url.PathEscape(c.cfg.AccountID)+"/firewall/access_rules/rules?per_page=1", nil, &rules); err != nil {
+		return fmt.Errorf("IP Access rules: %w", err)
+	}
+	var zones []json.RawMessage
+	q := url.Values{"account.id": {c.cfg.AccountID}, "per_page": {"1"}}
+	if err := c.do(ctx, http.MethodGet, "/zones?"+q.Encode(), nil, &zones); err != nil {
+		return fmt.Errorf("zoner: %w", err)
+	}
+	if len(zones) == 0 {
+		return errors.New("token ser inga zoner: ge den Zone: Read för alla zoner")
+	}
+	return nil
+}
+
+// AccountID returns the account the client works on.
+func (c *Client) AccountID() string { return c.cfg.AccountID }
