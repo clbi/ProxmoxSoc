@@ -166,11 +166,13 @@ func ring(ok, total int) ringChart {
 }
 
 type attacker struct {
-	Addr   string
-	Alerts int
-	Rules  int
-	Pct    int // of the busiest address, for the bar
-	Width  string
+	Addr    string
+	Alerts  int
+	Rules   int
+	Pct     int // of the busiest address, for the bar
+	Width   string
+	Flag    string
+	Country string
 }
 
 // topAttackers ranks source addresses named in alerts.
@@ -181,13 +183,7 @@ func topAttackers(list []alert.Stored, n int) []attacker {
 	}
 	m := map[string]*agg{}
 	for _, a := range list {
-		addr := ""
-		for _, k := range []string{"src_ip", "client_ip", "c-ip", "rhost", "client"} {
-			if v := a.Fields[k]; v != "" {
-				addr = strings.TrimPrefix(v, "::ffff:")
-				break
-			}
-		}
+		addr := alertAddr(a)
 		if addr == "" {
 			continue
 		}

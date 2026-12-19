@@ -1,0 +1,24 @@
+{{define "worldmap"}}
+<div class="worldmap-wrap">
+  <svg class="worldmap" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="Världskarta över källadresser">
+    <defs>
+      <radialGradient id="glow-att"><stop offset="0" stop-color="#ff4d6d" stop-opacity=".9"/><stop offset="1" stop-color="#ff4d6d" stop-opacity="0"/></radialGradient>
+      <radialGradient id="glow-trf"><stop offset="0" stop-color="#22d3ee" stop-opacity=".8"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+      <linearGradient id="arcg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff4d6d"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+    </defs>
+    <image href="/static/world.svg" width="{{.W}}" height="{{.H}}"/>
+    <g class="countries">{{range .Countries}}<path class="cty {{.Kind}} l{{.Level}}" d="{{.Path}}"><title>{{.Flag}} {{.Title}}</title></path>{{end}}</g>
+    <g class="arcs">{{range .Arcs}}<path class="arc-base" d="{{.D}}"/><path class="arc d{{.Delay}}{{if .Hot}} hot{{end}}" d="{{.D}}" pathLength="100" stroke="url(#arcg)"/>{{end}}</g>
+    <g class="dots">{{range .Dots}}<g class="dot {{if .Attack}}att{{else}}trf{{end}} d{{.Delay}}">
+      <circle class="halo" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}"/>
+      <circle class="core" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}"><title>{{.Title}}</title></circle></g>{{end}}</g>
+    <g class="home"><circle class="ring1" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="ring2" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="center" cx="{{.HomeX}}" cy="{{.HomeY}}" r="3"><title>Hem</title></circle></g>
+  </svg>
+  <div class="map-legend">
+    <span><i class="lg-att"></i>Attacker (larm)</span>
+    <span><i class="lg-trf"></i>Trafik (loggrader)</span>
+    <span><i class="lg-home"></i>Hem</span>
+  </div>
+  {{if not .HasGeo}}<div class="map-empty"><strong>Ingen GeoIP-databas.</strong> Lägg en mmdb-fil (DB-IP Lite eller GeoLite2) i <code>/var/lib/socd/geoip.mmdb</code>, se docs/deploy.md.{{if .GeoErr}}<br><span class="muted small">{{.GeoErr}}</span>{{end}}</div>{{end}}
+</div>
+{{end}}

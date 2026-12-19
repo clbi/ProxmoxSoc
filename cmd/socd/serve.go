@@ -14,12 +14,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/geo"
 	"github.com/clbi/proxmoxsoc/internal/ingest"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
@@ -46,6 +48,8 @@ func serve(args []string) error {
 	webPwLogin := fs.Bool("web-password-login", true, "allow password login; false turns it off while a passkey is registered")
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
+	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
+	mapHome := fs.String("map-home", "59.33,18.07", "latitude,longitude where attack arcs on the world map end")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -161,6 +165,13 @@ func serve(args []string) error {
 			PasswordFile: *webPass, Origin: *webOrigin, PasskeyFile: pkFile,
 			DisablePasswordLogin: !*webPwLogin, TrustedProxies: proxies,
 		}
+		if wc.HomeLat, wc.HomeLon, err = parseLatLon(*mapHome); err != nil {
+			return fmt.Errorf("-map-home: %w", err)
+		}
+		if *geoFile == "" {
+			*geoFile = filepath.Join(*dataDir, "geoip.mmdb")
+		}
+		wc.Geo = geo.Open(*geoFile)
 		wc.CloudflareFile = *cfFile
 		if wc.CloudflareFile == "" {
 			wc.CloudflareFile = filepath.Join(*dataDir, "cloudflare")
@@ -332,4 +343,19 @@ func maintain(ctx context.Context, st *store.Store, srv *ingest.Server, keep int
 			prune()
 		}
 	}
+}
+
+// parseLatLon parses "lat,lon".
+func parseLatLon(s string) (lat, lon float64, err error) {
+	a, b, ok := strings.Cut(s, ",")
+	if ok {
+		lat, err = strconv.ParseFloat(strings.TrimSpace(a), 64)
+		if err == nil {
+			lon, err = strconv.ParseFloat(strings.TrimSpace(b), 64)
+		}
+	}
+	if !ok || err != nil || lat < -90 || lat > 90 || lon < -180 || lon > 180 {
+		return 0, 0, fmt.Errorf("want latitude,longitude, got %q", s)
+	}
+	return lat, lon, nil
 }

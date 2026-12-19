@@ -41,6 +41,27 @@
 </section>
 
 <section class="grid-main">
+  <div class="card map-card">
+    <div class="card-head"><h2>Världskarta</h2><a class="small" href="/map">Öppna kartan →</a></div>
+    {{template "worldmap" .Map}}
+  </div>
+  <div class="card">
+    <div class="card-head"><h2>Mest aktiva länder</h2><span class="muted small">24 h</span></div>
+    {{if .Map.Top}}
+    <ul class="toplist countrylist">
+      {{range .Map.Top}}
+      <li class="{{.Kind}}">
+        <span><span class="flag">{{.Flag}}</span> {{.Name}}</span>
+        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} larm</b> · {{end}}{{.Traffic}} rader</span>
+        <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<div class="empty">Inga publika adresser senaste dygnet.</div>{{end}}
+  </div>
+</section>
+
+<section class="grid-main">
   <div class="card chart-card">
     <div class="card-head"><h2>Händelser per timme</h2><span class="muted small">topp {{.Area.Max}}/h</span></div>
     {{with .Area}}
@@ -97,7 +118,7 @@
     <ul class="toplist">
       {{range .TopSources}}
       <li>
-        <a href="/search?q=%22{{.Addr}}%22&since=24h0m0s"><code>{{.Addr}}</code></a>
+        <a href="/search?q=%22{{.Addr}}%22&since=24h0m0s">{{if .Flag}}<span class="flag" title="{{.Country}}">{{.Flag}}</span> {{end}}<code>{{.Addr}}</code></a>
         <span class="muted small">{{.Alerts}} larm · {{.Rules}} regler</span>
         <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
       </li>

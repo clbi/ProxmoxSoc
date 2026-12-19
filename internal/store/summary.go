@@ -110,3 +110,43 @@ func (s *Store) Summarize(ctx context.Context, since time.Time, interval time.Du
 	}
 	return sum, nil
 }
+
+// EachMessage calls fn with the message of every event received at or
+// after since, oldest day first.
+func (s *Store) EachMessage(ctx context.Context, since time.Time, fn func(msg string)) error {
+	days, err := s.Days()
+	if err != nil {
+		return err
+	}
+	sinceDay := since.UTC().Format(dayLayout)
+	for _, day := range days {
+		if day < sinceDay {
+			continue
+		}
+		db, err := s.db(day, false)
+		if err != nil {
+			return err
+		}
+		if db == nil {
+			continue
+		}
+		rows, err := db.QueryContext(ctx, `SELECT message FROM events WHERE received >= ?`, since.UnixNano())
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var msg string
+			if err := rows.Scan(&msg); err != nil {
+				rows.Close()
+				return err
+			}
+			fn(msg)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
