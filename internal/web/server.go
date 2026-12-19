@@ -56,7 +56,10 @@ type Config struct {
 	// SilentAfter marks a source as silent on the dashboard when it has
 	// sent nothing for this long (default 1h).
 	SilentAfter time.Duration
-	now         func() time.Time
+	// Cloudflare, when set, lets the operator push suggested rules from an
+	// alert to Cloudflare. Without it the suggestions are shown but off.
+	Cloudflare CloudflarePusher
+	now        func() time.Time
 }
 
 // Server is the web interface.
@@ -110,6 +113,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /alerts", s.private(s.alerts))
 	s.mux.Handle("GET /alerts/{id}", s.private(s.alertDetail))
 	s.mux.Handle("POST /alerts/{id}/status", s.private(s.alertStatus))
+	s.mux.Handle("POST /alerts/{id}/cloudflare", s.private(s.cloudflarePush))
+	s.mux.Handle("POST /alerts/{id}/cloudflare/{rid}/remove", s.private(s.cloudflareRemove))
 	s.mux.Handle("GET /rules", s.private(s.rulesPage))
 	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
 	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
@@ -470,7 +475,12 @@ func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
 			Host: host, Since: a.Time.Add(-10 * time.Minute), Until: a.Time.Add(2 * time.Minute), Limit: 50,
 		})
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around})
+	cf, err := s.cloudflareData(r.Context(), r, a)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {

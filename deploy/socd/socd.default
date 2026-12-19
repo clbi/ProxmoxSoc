@@ -9,5 +9,6 @@
 # -web-trusted-proxies  Caddys adress, så att socd loggar klientens IP och inte proxyns
 # -web-password-login=false  stänger av lösenordet när minst en passkey finns
 # -rules      katalog med regler (se docs/rules.md); "systemctl reload socd" laddar om
+# Cloudflare-regler från larmsidan: token och konto-id i /etc/socd/cloudflare (0640 root:socd), se docs/deploy.md.
 # Larm till Home Assistant: lägg webhook-adressen i /etc/socd/ha-webhook (0640 root:socd).
 SOCD_ARGS="-tls :6514 -udp :5514 -cert /etc/socd/tls/server.crt -key /etc/socd/tls/server.key -client-ca /etc/socd/tls/ca.crt -retention-days 90 -rules /etc/socd/rules -ha-min-severity high -web :8443"

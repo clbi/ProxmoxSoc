@@ -37,6 +37,19 @@ CREATE TABLE IF NOT EXISTS seen (
 	first   INTEGER NOT NULL,
 	PRIMARY KEY (rule_id, key)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS cloudflare_rules (
+	id         INTEGER PRIMARY KEY,
+	alert_id   INTEGER NOT NULL,
+	key        TEXT NOT NULL,
+	kind       TEXT NOT NULL,
+	title      TEXT NOT NULL,
+	scope_id   TEXT NOT NULL,
+	ruleset_id TEXT NOT NULL DEFAULT '',
+	rule_id    TEXT NOT NULL,
+	created    INTEGER NOT NULL,
+	removed    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS cloudflare_rules_alert ON cloudflare_rules(alert_id);
 CREATE TABLE IF NOT EXISTS muted (
 	rule_id TEXT PRIMARY KEY,
 	until   INTEGER NOT NULL
@@ -255,6 +268,77 @@ func (s *Store) Muted(ctx context.Context, now time.Time) (map[string]time.Time,
 			return nil, err
 		}
 		out[id] = time.Unix(0, until)
+	}
+	return out, rows.Err()
+}
+
+// CloudflareRule is a rule pushed to Cloudflare from an alert.
+type CloudflareRule struct {
+	ID        int64
+	AlertID   int64
+	Key       string // the suggestion's key
+	Kind      string
+	Title     string
+	ScopeID   string
+	RulesetID string
+	RuleID    string
+	Created   time.Time
+	Removed   time.Time // zero while the rule is in place
+}
+
+// AddCloudflareRule records a pushed rule and returns its id.
+func (s *Store) AddCloudflareRule(ctx context.Context, r CloudflareRule) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO cloudflare_rules
+		(alert_id, key, kind, title, scope_id, ruleset_id, rule_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		r.AlertID, r.Key, r.Kind, r.Title, r.ScopeID, r.RulesetID, r.RuleID, r.Created.UnixNano())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// CloudflareRules returns the rules pushed from an alert, oldest first.
+func (s *Store) CloudflareRules(ctx context.Context, alertID int64) ([]CloudflareRule, error) {
+	return s.cloudflareRules(ctx, `WHERE alert_id = ? ORDER BY id`, alertID)
+}
+
+// CloudflareRule returns one pushed rule.
+func (s *Store) CloudflareRule(ctx context.Context, id int64) (CloudflareRule, error) {
+	rs, err := s.cloudflareRules(ctx, `WHERE id = ?`, id)
+	if err != nil {
+		return CloudflareRule{}, err
+	}
+	if len(rs) == 0 {
+		return CloudflareRule{}, sql.ErrNoRows
+	}
+	return rs[0], nil
+}
+
+// RemoveCloudflareRule marks a pushed rule as removed.
+func (s *Store) RemoveCloudflareRule(ctx context.Context, id int64, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE cloudflare_rules SET removed = ? WHERE id = ?`, at.UnixNano(), id)
+	return err
+}
+
+func (s *Store) cloudflareRules(ctx context.Context, where string, args ...any) ([]CloudflareRule, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, alert_id, key, kind, title, scope_id, ruleset_id, rule_id, created, removed
+		FROM cloudflare_rules `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CloudflareRule
+	for rows.Next() {
+		var r CloudflareRule
+		var created, removed int64
+		if err := rows.Scan(&r.ID, &r.AlertID, &r.Key, &r.Kind, &r.Title, &r.ScopeID, &r.RulesetID, &r.RuleID, &created, &removed); err != nil {
+			return nil, err
+		}
+		r.Created = time.Unix(0, created)
+		if removed != 0 {
+			r.Removed = time.Unix(0, removed)
+		}
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }
