@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/ingest"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
@@ -44,6 +45,8 @@ func serve(args []string) error {
 	webOrigin := fs.String("web-origin", "", "address users browse to, e.g. https://socd.example.com; turns on passkeys (empty: off)")
 	webPasskeys := fs.String("web-passkey-file", "", "where passkeys are stored (default <data>/web-passkeys.json)")
 	webPwLogin := fs.Bool("web-password-login", true, "allow password login; false turns it off while a passkey is registered")
+	cfZone := fs.String("cloudflare-zone", "", "Cloudflare zone, e.g. example.com; with a token the alert page can push blocking rules (empty: off)")
+	cfToken := fs.String("cloudflare-token-file", "/etc/socd/cloudflare-token", "file holding a Cloudflare API token for -cloudflare-zone")
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	fs.Parse(args)
 
@@ -159,6 +162,12 @@ func serve(args []string) error {
 		wc := web.Config{
 			PasswordFile: *webPass, Origin: *webOrigin, PasskeyFile: pkFile,
 			DisablePasswordLogin: !*webPwLogin, TrustedProxies: proxies,
+		}
+		if wc.Cloudflare, err = cloudflareClient(*cfZone, *cfToken); err != nil {
+			return err
+		}
+		if wc.Cloudflare != nil {
+			log.Info("cloudflare rules enabled", "zone", *cfZone)
 		}
 		if err := startWeb(ctx, *webAddr, wc, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
 			return err
@@ -327,4 +336,20 @@ func maintain(ctx context.Context, st *store.Store, srv *ingest.Server, keep int
 			prune()
 		}
 	}
+}
+
+// cloudflareClient returns nil when no zone is set.
+func cloudflareClient(zone, tokenFile string) (*cloudflare.Client, error) {
+	if zone == "" {
+		return nil, nil
+	}
+	b, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return nil, fmt.Errorf("-cloudflare-zone needs a token: %w", err)
+	}
+	token := strings.TrimSpace(string(b))
+	if token == "" {
+		return nil, fmt.Errorf("-cloudflare-token-file %s is empty", tokenFile)
+	}
+	return &cloudflare.Client{Token: token, Zone: zone}, nil
 }

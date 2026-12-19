@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
@@ -56,7 +57,10 @@ type Config struct {
 	// SilentAfter marks a source as silent on the dashboard when it has
 	// sent nothing for this long (default 1h).
 	SilentAfter time.Duration
-	now         func() time.Time
+	// Cloudflare, when set, lets the alert page push the rules socd
+	// suggests to Cloudflare. Without it the suggestions are only shown.
+	Cloudflare *cloudflare.Client
+	now        func() time.Time
 }
 
 // Server is the web interface.
@@ -114,6 +118,11 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
 	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
 	s.mux.Handle("GET /search", s.private(s.search))
+	s.mux.Handle("GET /cloudflare", s.private(s.cloudflarePage))
+	if cfg.Cloudflare != nil {
+		s.mux.Handle("POST /alerts/{id}/cloudflare", s.private(s.alertCloudflare))
+		s.mux.Handle("POST /cloudflare/remove", s.private(s.cloudflareRemove))
+	}
 	return s, nil
 }
 
@@ -143,7 +152,7 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare"}
 	for _, p := range pages {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
@@ -470,7 +479,7 @@ func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
 			Host: host, Since: a.Time.Add(-10 * time.Minute), Until: a.Time.Add(2 * time.Minute), Limit: 50,
 		})
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around})
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": s.cfAlertView(r, a)})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {

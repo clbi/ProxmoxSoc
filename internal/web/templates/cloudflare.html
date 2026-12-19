@@ -1,0 +1,35 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Cloudflare</h1>
+    <p class="muted">Regler som socd har skickat till Cloudflare från larm. Andra regler i Cloudflare visas inte här och kan inte tas bort härifrån.</p>
+  </div>
+</div>
+{{if not .Enabled}}
+<div class="card empty">Cloudflare är inte kopplat. Lägg en API-nyckel i <code>/etc/socd/cloudflare-token</code> och starta socd med <code>-cloudflare-zone &lt;zon&gt;</code>. Se docs/deploy.md.</div>
+{{else}}
+{{with .Removed}}<p class="ok">Regeln för {{.}} är borttagen.</p>{{end}}
+{{with .Failed}}<p class="alert-box">Cloudflare sa nej: {{.}}</p>{{end}}
+{{with .Error}}<p class="alert-box">Kunde inte läsa reglerna: {{.}}</p>{{end}}
+<div class="card table-card">
+  <div class="card-head"><h2>socd:s regler</h2><span class="muted small">Zon: {{.Zone}}</span></div>
+  {{if .Rules}}
+  <table>
+    <thead><tr><th>Typ</th><th>Åtgärd</th><th>Vad</th><th>Anteckning</th><th>Skapad</th><th></th></tr></thead>
+    <tbody>
+    {{range .Rules}}
+    <tr>
+      <td><span class="chip">{{if eq .Kind "ip"}}IP{{else}}WAF{{end}}</span></td>
+      <td>{{if eq .Mode "block"}}blockera{{else if eq .Mode "managed_challenge"}}utmana{{else}}{{.Mode}}{{end}}</td>
+      <td><code>{{.Value}}</code></td>
+      <td class="muted small">{{.Note}}</td>
+      <td class="nowrap">{{ts .Created}}</td>
+      <td class="right"><form method="post" action="/cloudflare/remove"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="id" value="{{.ID}}"><button class="ghost">Ta bort</button></form></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted pad">socd har inte skickat några regler ännu.</p>{{end}}
+</div>
+{{end}}
+{{end}}

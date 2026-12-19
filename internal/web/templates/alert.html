@@ -38,6 +38,37 @@
   </section>
 </div>
 
+{{with .CF}}{{if or .Suggestions .Notes}}
+<section class="card" id="cloudflare">
+  <div class="card-head"><h2>Stoppa i Cloudflare</h2>{{if .Enabled}}<span class="muted small">Zon: {{.Zone}}</span>{{end}}</div>
+  {{with .Done}}<p class="ok">Skickat till Cloudflare: {{.}}</p>{{end}}
+  {{with .Failed}}<p class="alert-box">Cloudflare sa nej: {{.}}</p>{{end}}
+  {{with .Error}}<p class="alert-box">Kunde inte läsa befintliga regler: {{.}}</p>{{end}}
+  {{if not .Enabled}}<p class="muted small">Cloudflare är inte kopplat. Starta socd med <code>-cloudflare-zone</code> och en API-nyckel i <code>/etc/socd/cloudflare-token</code> för att kunna skicka med ett klick (se docs/deploy.md).</p>{{end}}
+  {{range .Notes}}<p class="muted small">{{.}}</p>{{end}}
+  {{if .Suggestions}}
+  <table class="kv">
+    {{range .Suggestions}}
+    <tr>
+      <th>{{.Title}}</th>
+      <td>
+        <p class="small">{{.Detail}}</p>
+        <code>{{if .Action.Expression}}{{.Action.Expression}}{{else}}{{.Action.Mode}} {{.Action.Value}}{{end}}</code>
+      </td>
+      <td class="right nowrap">
+        {{if index $.CF.Pushed .ID}}<span class="status-tag ok">Finns redan</span>
+        {{else if $.CF.Enabled}}<form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare" class="inline">
+          <input type="hidden" name="suggestion" value="{{.ID}}">
+          <button class="primary sm">Skicka till Cloudflare</button>
+        </form>{{end}}
+      </td>
+    </tr>
+    {{end}}
+  </table>
+  {{end}}
+</section>
+{{end}}{{end}}
+
 {{if .Around}}
 <section class="card table-card">
   <div class="card-head"><h2>Händelser från samma värd runt larmet</h2></div>

@@ -194,6 +194,8 @@ Ska socd nås utifrån via Cloudflare-proxyn, släpp in Cloudflares adresser ([i
 
 ```caddyfile
 (socd_upstream) {
+	# Behåll det publika värdnamnet: socd jämför Origin med Host på POST.
+	header_up Host {host}
 	transport http {
 		tls_trust_pool file /etc/caddy/socd-ca.crt
 		tls_server_name socd
@@ -222,6 +224,43 @@ socd.example.com {
 ```
 
 Registrera dina passkeys först och sätt sedan `-web-password-login=false`.
+
+#### Stoppa angripare i Cloudflare från ett larm
+
+Larmsidan föreslår regler för Cloudflare utifrån larmets fält:
+
+- **IP-adresser** i fälten (t.ex. `src_ip`, `client_ip`): blockera adressen, utmana den med Cloudflares kontroll, eller blockera hela /24-nätet. Privata adresser, Cloudflares egna adresser och adressen du själv är inloggad från föreslås aldrig.
+- **Sökvägar** (fälten `vhost` och `uri`, som i Caddy-reglerna): en egen WAF-regel som blockerar sökvägen på den sajten för alla, t.ex. `/.env` eller `/wp-admin`.
+
+Cloudflare stoppar bara trafik till webbplatserna bakom Cloudflare. Ett larm från t.ex. sshd visar förslagen men säger det.
+
+Utan koppling visas förslagen bara. För att kunna skicka dem med ett klick:
+
+1. Skapa en API-nyckel i Cloudflare under *My Profile → API Tokens → Create Token → Custom token* med behörigheterna
+   - Zone → Firewall Services → Edit (IP-regler)
+   - Zone → Zone WAF → Edit (egna WAF-regler)
+   - Zone → Zone → Read
+
+   och *Zone Resources: Include → Specific zone →* din zon. Inget annat.
+2. Lägg nyckeln i socd-containern:
+   ```sh
+   install -m 0640 -g socd /dev/null /etc/socd/cloudflare-token
+   read -rs T && printf '%s\n' "$T" > /etc/socd/cloudflare-token   # klistra in nyckeln
+   ```
+3. Lägg till `-cloudflare-zone example.com` i `SOCD_ARGS` och starta om socd.
+
+socd märker sina regler med `socd:` i anteckningen. Sidan **Cloudflare** i webbgränssnittet listar dem och tar bort dem; andra regler i zonen rörs aldrig. Varje skickad eller borttagen regel loggas som en händelse från `socd-web`. Gratisplanen tillåter fem egna WAF-regler; IP-reglerna har ingen sådan gräns.
+
+För att Caddy-larmen ska innehålla angriparens adress och inte Cloudflares, låt Caddy lita på Cloudflare och läsa `CF-Connecting-IP` (globalt block överst i Caddyfile):
+
+```caddyfile
+{
+	servers {
+		trusted_proxies static <Cloudflares adresser>
+		client_ip_headers CF-Connecting-IP
+	}
+}
+```
 
 ## Söka
 
