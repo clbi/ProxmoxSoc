@@ -403,7 +403,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusBadRequest, "Inloggningen tog för lång tid. Försök igen.")
 		return
 	}
-	if !s.auth.lockedUntil(now).IsZero() {
+	if !s.auth.lockedUntil(ip, now).IsZero() {
 		jsonError(w, http.StatusTooManyRequests, "För många misslyckade försök. Vänta några minuter.")
 		return
 	}
@@ -419,7 +419,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.cfg.Log.Warn("passkeys: login rejected", "err", err, "remote", ip)
 		s.auditLogin(ip, false, "passkey", name)
-		locked := s.auth.failed(now)
+		locked := s.auth.failed(ip, now)
 		time.Sleep(time.Second)
 		msg := "Nyckeln godtogs inte."
 		if now.Before(locked) {

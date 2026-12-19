@@ -271,8 +271,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.cfg.now()
-	ok, locked := s.auth.check(r.PostFormValue("password"), now)
 	ip := s.clientIP(r)
+	ok, locked := s.auth.check(r.PostFormValue("password"), ip, now)
 	s.auditLogin(ip, ok, "password", "")
 	if !ok {
 		msg := "Fel lösenord."
