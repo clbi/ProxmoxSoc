@@ -8,6 +8,11 @@
 ## Reglerna är valda för att ge lite volym: bara kommandon från inloggade
 ## människor loggas, inte allt som demoner och containrar startar.
 
+## pve-firewall laddar om brandväggsreglerna med ebtables/iptables ungefär
+## var tionde sekund, och varje omladdning ger en NETFILTER_CFG-post. Släng
+## dem; de är merparten av volymen på en Proxmox-värd.
+-a always,exclude -F msgtype=NETFILTER_CFG
+
 ## Kommandon som körs av en inloggad användare (auid satt). Demoner och
 ## containerprocesser har inget auid och loggas inte.
 -a always,exit -F arch=b64 -S execve -F auid>=0 -F auid!=unset -k socd_exec
