@@ -207,6 +207,8 @@ socd.example.com {
 	abort @outside
 
 	reverse_proxy https://<socd-ip>:8443 {
+		# Behåll det publika värdnamnet: socd jämför Origin med Host på POST.
+		header_up Host {host}
 		transport http {
 			tls_trust_pool file /etc/caddy/socd-ca.crt
 		}
@@ -239,6 +241,8 @@ Ska socd nås utifrån via Cloudflare-proxyn, släpp in Cloudflares adresser ([i
 
 ```caddyfile
 (socd_upstream) {
+	# Behåll det publika värdnamnet: socd jämför Origin med Host på POST.
+	header_up Host {host}
 	transport http {
 		tls_trust_pool file /etc/caddy/socd-ca.crt
 		tls_server_name socd
