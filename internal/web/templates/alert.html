@@ -38,6 +38,44 @@
   </section>
 </div>
 
+{{with .CF}}{{if or .Suggestions .Pushed}}
+<section class="card cf" id="cloudflare">
+  <div class="card-head"><h2>Cloudflare</h2>{{if not .Enabled}}<span class="muted">inte konfigurerat</span>{{end}}</div>
+  {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+  {{if .Done}}<p class="cf-done">{{.Done}}</p>{{end}}
+  {{if not .Enabled}}<p class="muted">Lägg en API-token i <code>/etc/socd/cloudflare</code> för att kunna skicka regler (se docs/deploy.md).</p>{{end}}
+  {{if .Suggestions}}
+  <ul class="cf-list">
+    {{range .Suggestions}}
+    <li class="cf-item">
+      <div class="cf-text">
+        <b>{{.Title}}</b>
+        <span class="muted">{{.Detail}}</span>
+        {{if .Expression}}<code>{{.Expression}}</code>{{end}}
+        {{if .Unsafe}}<span class="warn">{{.Unsafe}}</span>{{end}}
+      </div>
+      {{if .Active}}
+      <form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare/{{.Active.ID}}/remove" class="inline">
+        <span class="status-tag st-on">aktiv</span> <button>Ta bort</button>
+      </form>
+      {{else}}
+      <form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare" class="inline">
+        <input type="hidden" name="key" value="{{.Key}}">
+        <button class="primary"{{if or .Unsafe (not $.CF.Enabled)}} disabled{{end}}>Skicka till Cloudflare</button>
+      </form>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if .Pushed}}
+  <table class="kv cf-history">
+    {{range .Pushed}}<tr><th>{{ts .Created}}</th><td>{{.Title}} <code>{{.RuleID}}</code>{{if not .Removed.IsZero}} <span class="muted">borttagen {{ts .Removed}}</span>{{end}}</td></tr>{{end}}
+  </table>
+  {{end}}
+</section>
+{{end}}{{end}}
+
 {{if .Around}}
 <section class="card table-card">
   <div class="card-head"><h2>Händelser från samma värd runt larmet</h2></div>

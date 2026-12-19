@@ -115,6 +115,17 @@ log {
 
 Ladda om Caddy och kontrollera med `socd search -app caddy -since 10m`.
 
+Ligger sajterna bakom Cloudflare-proxyn ser Caddy bara Cloudflares adresser. Låt Caddy lita på Cloudflare och läsa besökarens adress från `CF-Connecting-IP`, så att `client_ip` i loggen blir angriparens adress (globala inställningar överst i Caddyfile):
+
+```caddyfile
+{
+	servers {
+		trusted_proxies static <Cloudflares adresser från cloudflare.com/ips>
+		client_ip_headers CF-Connecting-IP
+	}
+}
+```
+
 ## 5. Koppla in UniFi-gatewayen (UDR)
 
 UDR kan inte skicka syslog över TLS, så den skickar över UDP till port 5514. Det fungerar så länge den och socd ligger på samma lokala nät.
@@ -139,7 +150,7 @@ pct exec <ctid> -- systemctl restart socd
 Lägg till `ca.crt` från `/root/socd-pki` som betrodd CA i webbläsaren, så slipper du certifikatvarningen.
 
 - **Översikt:** öppna larm per nivå, händelser per timme och källor. Källor som inte skickat något på en timme markeras som tysta.
-- **Larm:** kvittera, stäng eller öppna igen. Varje larm visar händelserna från samma värd runt larmtiden.
+- **Larm:** kvittera, stäng eller öppna igen. Varje larm visar händelserna från samma värd runt larmtiden, och förslag på Cloudflare-regler som kan skickas med ett klick (se nedan).
 - **Regler:** villkor, antal larm de senaste 7 dygnen, test mot historiken, och möjlighet att tysta push för en regel i 1 timme till 1 vecka.
 - **Sök:** fritext med FTS5, filtrerat på värd och app.
 
@@ -151,6 +162,40 @@ Säkerhet:
 - Efter 5 misslyckade inloggningar (lösenord eller passkey) inom 15 minuter från samma adress låses den adressen i 5 minuter. Andra adresser påverkas inte, så ingen kan låsa ute dig. Efter 50 felaktiga lösenord från alla adresser tillsammans stängs lösenordsinloggningen i 5 minuter; passkeys fungerar ändå.
 - Varje inloggningsförsök blir en händelse med `app: socd-web` och meddelandet `login <succeeded|failed> from <ip>`, för passkeys följt av `with passkey "<namn>"`. Nya och borttagna nycklar blir `passkey added "<namn>" from <ip>` och `passkey removed …`.
 - Nås gränssnittet från internet ska lösenordsinloggningen vara avstängd (`-web-password-login=false`), så att bara passkeys fungerar. Öppna aldrig port 8443 direkt.
+
+### Cloudflare-regler från ett larm
+
+Larmsidan föreslår regler i Cloudflare utifrån larmets fält, och skickar den du klickar på:
+
+| Förslag | När | Vad som skapas |
+|---|---|---|
+| Blockera adressen | larmet har en publik adress (`src_ip`, `client_ip`, `rhost` eller `client`) | IP Access rule för hela kontot, läge `block` |
+| Utmana adressen | samma | IP Access rule, läge `managed_challenge` |
+| Blockera nätet | samma | IP Access rule för /24 (IPv4) eller /64 (IPv6) |
+| Blockera sökvägen | larmet har `vhost` och `uri` (t.ex. `caddy-sensitive-path`) | WAF custom rule i zonen: `starts_with(lower(http.request.uri.path), "/.env")` → `block` |
+
+- Privata adresser, CGNAT och Cloudflares egna adresser föreslås aldrig. Ser du bara Cloudflare-adresser i larmen saknas `client_ip_headers` i Caddy, se ovan.
+- Ett förslag som skulle träffa adressen du själv surfar från går inte att skicka.
+- Regeln byggs om från larmet i socd; webbläsaren skickar bara vilket förslag du valt.
+- Skickade regler syns på larmet och kan tas bort därifrån. Varje regel får en anteckning `socd larm #<id> …` i Cloudflare.
+- Varje skickad eller borttagen regel blir en händelse med `app: socd-web`: `cloudflare rule pushed: …` eller `cloudflare rule removed: …`.
+- Gratisplanen har plats för 5 custom rules per zon. IP Access rules har ett eget, större tak.
+
+Skapa en API-token i Cloudflare (**My Profile → API Tokens → Create Token → Custom token**) med:
+
+- **Account → Account Firewall Access Rules → Edit**
+- **Zone → Zone WAF → Edit**
+- **Zone → Zone → Read**
+- Zone Resources: alla zoner i kontot (eller de zoner socd får röra).
+
+Lägg den i containern tillsammans med kontots id (syns i Cloudflare-panelens adressrad och under **Account Home → Account details**):
+
+```sh
+pct exec <ctid> -- sh -c 'umask 027 && printf "token=%s\naccount_id=%s\n" "<token>" "<konto-id>" > /etc/socd/cloudflare && chgrp socd /etc/socd/cloudflare'
+pct exec <ctid> -- systemctl restart socd
+```
+
+Utan filen visas förslagen men knappen är avstängd. Annan sökväg anges med `-cloudflare-file`. socd behöver nå `api.cloudflare.com` på port 443.
 
 ### Passkeys
 

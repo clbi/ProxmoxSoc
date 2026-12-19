@@ -384,3 +384,14 @@ ul.refs li { margin: .2rem 0; }
 .passkey-form { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .passkey-form input { flex: 1; min-width: 14rem; padding: .6rem .8rem; }
 .pad { padding: 0 1.35rem 1.2rem; }
+
+/* Cloudflare suggestions on the alert page */
+.cf-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.cf-item { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .7rem .9rem; border-radius: 12px; background: rgba(255, 255, 255, .03); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+.cf-text { display: flex; flex-direction: column; gap: .25rem; min-width: 0; }
+.cf-item form { flex-shrink: 0; white-space: nowrap; }
+.cf-text code { overflow-wrap: anywhere; font-size: .8rem; }
+.cf-done { color: var(--ok); background: rgba(52, 211, 153, .1); border: 1px solid rgba(52, 211, 153, .3); padding: .6rem .9rem; border-radius: 10px; }
+.cf-history { margin-top: .8rem; }
+button[disabled] { opacity: .45; cursor: not-allowed; filter: none; transform: none; }
+@media (max-width: 720px) { .cf-item { flex-direction: column; align-items: stretch; } }
