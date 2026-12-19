@@ -38,6 +38,21 @@ func TestSuggestAddress(t *testing.T) {
 	}
 }
 
+func TestSuggestSigmaWebserver(t *testing.T) {
+	ss := Suggest(map[string]string{"c-ip": "203.0.113.7", "cs-host": "app.example.com", "c-uri": "/hudson"}, "")
+	if got := keys(ss); got != "ip-block,ip-challenge,range-block,path-block" {
+		t.Fatalf("keys = %s", got)
+	}
+	if ss[3].Host != "app.example.com" || !strings.Contains(ss[3].Expression, `"/hudson"`) {
+		t.Errorf("path = %+v", ss[3])
+	}
+	// A request to the bare address has no zone to put a rule in.
+	ss = Suggest(map[string]string{"c-ip": "203.0.113.7", "cs-host": "198.51.100.9", "c-uri": "/hudson"}, "")
+	if got := keys(ss); got != "ip-block,ip-challenge,range-block" {
+		t.Errorf("address host: %s", got)
+	}
+}
+
 func TestSuggestSkipsUnblockable(t *testing.T) {
 	for _, ip := range []string{"192.168.1.10", "10.0.0.1", "127.0.0.1", "100.64.3.3", "fe80::1", "fd00::1", "104.16.1.1", "2606:4700::1", "not-an-ip"} {
 		if ss := Suggest(map[string]string{"src_ip": ip}, ""); len(ss) != 0 {

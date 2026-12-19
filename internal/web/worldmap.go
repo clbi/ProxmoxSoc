@@ -99,7 +99,7 @@ func alertAddrs(list []alert.Stored) addrCounts {
 }
 
 func alertAddr(a alert.Stored) string {
-	for _, k := range []string{"src_ip", "client_ip", "rhost", "client"} {
+	for _, k := range []string{"src_ip", "client_ip", "c-ip", "rhost", "client"} {
 		if v := a.Fields[k]; v != "" {
 			return strings.TrimPrefix(v, "::ffff:")
 		}

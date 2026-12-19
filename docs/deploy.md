@@ -169,10 +169,10 @@ Larmsidan föreslår regler i Cloudflare utifrån larmets fält, och skickar den
 
 | Förslag | När | Vad som skapas |
 |---|---|---|
-| Blockera adressen | larmet har en publik adress (`src_ip`, `client_ip`, `rhost` eller `client`) | IP Access rule för hela kontot, läge `block` |
+| Blockera adressen | larmet har en publik adress (`src_ip`, `client_ip`, `c-ip`, `rhost` eller `client`) | IP Access rule för hela kontot, läge `block` |
 | Utmana adressen | samma | IP Access rule, läge `managed_challenge` |
 | Blockera nätet | samma | IP Access rule för /24 (IPv4) eller /64 (IPv6) |
-| Blockera sökvägen | larmet har `vhost` och `uri` (t.ex. `caddy-sensitive-path`) | WAF custom rule i zonen: `starts_with(lower(http.request.uri.path), "/.env")` → `block` |
+| Blockera sökvägen | larmet har `vhost` och `uri`, eller Sigmas `cs-host` och `c-uri` (t.ex. `caddy-sensitive-path`) | WAF custom rule i zonen: `starts_with(lower(http.request.uri.path), "/.env")` → `block` |
 
 - Privata adresser, CGNAT och Cloudflares egna adresser föreslås aldrig. Ser du bara Cloudflare-adresser i larmen saknas `client_ip_headers` i Caddy, se ovan.
 - Ett förslag som skulle träffa adressen du själv surfar från går inte att skicka.
@@ -196,7 +196,7 @@ Konto-id syns i adressfältet på dash.cloudflare.com och under **Account Home �
 
 **Världskarta** i menyn (och ett kort på översikten) visar var adresserna kommer ifrån:
 
-- **Attacker** (röda punkter och bågar hem): källadressen i larm (`src_ip`, `client_ip`, `rhost` eller `client`).
+- **Attacker** (röda punkter och bågar hem): källadressen i larm (`src_ip`, `client_ip`, `c-ip`, `rhost` eller `client`).
 - **Trafik** (cyan punkter): publika adresser i alla loggrader. För Caddys JSON-loggar räknas bara `client_ip`, så Cloudflares kantservrar syns inte som besökare.
 - Länder färgas efter aktivitet. Håll muspekaren över en punkt för plats, antal och de vanligaste adresserna.
 - Privata adresser, CGNAT och dokumentationsnät räknas aldrig.
