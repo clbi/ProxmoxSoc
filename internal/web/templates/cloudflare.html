@@ -1,0 +1,47 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Cloudflare</h1>
+    <p class="muted">Med en API-token kan larmsidan skicka föreslagna regler till Cloudflare: blockera eller utmana en adress i hela kontot, eller blockera en avsökt sökväg i en zon.</p>
+  </div>
+</div>
+{{if eq .Saved "ok"}}<p class="cf-done">Sparat. Cloudflare godtog token, och knapparna på larmsidan är påslagna.</p>{{end}}
+{{if eq .Saved "removed"}}<p class="cf-done">Token är borttagen. Inga regler kan skickas förrän du lägger in en ny.</p>{{end}}
+{{with .Error}}<p class="error">{{.}}</p>{{end}}
+<div class="grid-two">
+  <section class="card">
+    <div class="card-head"><h2>Anslutning</h2>{{if .Enabled}}<span class="status-tag st-on">ansluten</span>{{else}}<span class="muted">inte ansluten</span>{{end}}</div>
+    <form method="post" action="/settings/cloudflare" class="settings-form" autocomplete="off">
+      <label for="cf-account">Konto-id</label>
+      <input id="cf-account" name="account_id" required pattern="[0-9a-fA-F]{32}" maxlength="32" spellcheck="false"
+        value="{{if .FormAccount}}{{.FormAccount}}{{else}}{{.Account}}{{end}}" placeholder="32 tecken, syns i adressfältet på dash.cloudflare.com">
+      <label for="cf-token">API-token</label>
+      <input id="cf-token" name="token" type="password" maxlength="200" spellcheck="false" autocomplete="new-password"
+        {{if not .Enabled}}required{{end}} placeholder="{{if .Enabled}}sparad ({{.Hint}}), lämna tomt för att behålla{{else}}klistra in token{{end}}">
+      <div class="actions"><button class="primary" name="action" value="save">Testa och spara</button></div>
+    </form>
+    {{if .Enabled}}
+    <form method="post" action="/settings/cloudflare" class="inline cf-remove">
+      <input type="hidden" name="action" value="remove">
+      <button class="ghost">Ta bort token</button>
+    </form>
+    {{end}}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Skapa en token</h2></div>
+    <ol class="steps">
+      <li>Öppna <b>My Profile → API Tokens → Create Token</b> i Cloudflare och välj <b>Custom token</b>.</li>
+      <li>Behörigheter:
+        <ul>
+          <li>Account · Account Firewall Access Rules · Edit</li>
+          <li>Zone · Zone WAF · Edit</li>
+          <li>Zone · Zone · Read</li>
+        </ul>
+      </li>
+      <li>Account Resources: ditt konto. Zone Resources: alla zoner.</li>
+      <li>Klistra in token här. socd testar den mot Cloudflare innan den sparas.</li>
+    </ol>
+    <p class="muted small">Token sparas i <code>{{.File}}</code>, som bara socd kan läsa, och visas aldrig igen här.</p>
+  </section>
+</div>
+{{end}}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
@@ -56,10 +57,13 @@ type Config struct {
 	// SilentAfter marks a source as silent on the dashboard when it has
 	// sent nothing for this long (default 1h).
 	SilentAfter time.Duration
-	// Cloudflare, when set, lets the operator push suggested rules from an
-	// alert to Cloudflare. Without it the suggestions are shown but off.
-	Cloudflare CloudflarePusher
-	now        func() time.Time
+	// CloudflareFile holds the Cloudflare API token and account id, which
+	// the operator sets on the settings page. socd must be able to write it.
+	// With no token the alert page shows suggestions but cannot push them.
+	CloudflareFile string
+	// CloudflareClient makes the API client (default: cloudflare.New).
+	CloudflareClient func(cloudflare.Config) CloudflareAPI
+	now              func() time.Time
 }
 
 // Server is the web interface.
@@ -67,6 +71,7 @@ type Server struct {
 	cfg      Config
 	auth     *auth
 	passkeys *passkeys // nil when Origin is unset
+	cf       cfState
 	tpl      map[string]*template.Template
 	mux      *http.ServeMux
 }
@@ -93,6 +98,12 @@ func New(cfg Config) (*Server, error) {
 			return nil, err
 		}
 	}
+	if cfg.CloudflareClient == nil {
+		s.cfg.CloudflareClient = newCloudflareClient
+	}
+	if err := s.loadCloudflare(); err != nil {
+		return nil, err
+	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -115,6 +126,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /alerts/{id}/status", s.private(s.alertStatus))
 	s.mux.Handle("POST /alerts/{id}/cloudflare", s.private(s.cloudflarePush))
 	s.mux.Handle("POST /alerts/{id}/cloudflare/{rid}/remove", s.private(s.cloudflareRemove))
+	s.mux.Handle("GET /settings/cloudflare", s.private(s.cloudflareSettings))
+	s.mux.Handle("POST /settings/cloudflare", s.private(s.cloudflareSave))
 	s.mux.Handle("GET /rules", s.private(s.rulesPage))
 	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
 	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
@@ -148,7 +161,7 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare"}
 	for _, p := range pages {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {

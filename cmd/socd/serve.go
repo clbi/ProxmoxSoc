@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
-	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/ingest"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
@@ -46,7 +45,7 @@ func serve(args []string) error {
 	webPasskeys := fs.String("web-passkey-file", "", "where passkeys are stored (default <data>/web-passkeys.json)")
 	webPwLogin := fs.Bool("web-password-login", true, "allow password login; false turns it off while a passkey is registered")
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
-	cfFile := fs.String("cloudflare-file", "/etc/socd/cloudflare", "file with a Cloudflare API token and account id (missing: rules can not be pushed)")
+	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -162,14 +161,9 @@ func serve(args []string) error {
 			PasswordFile: *webPass, Origin: *webOrigin, PasskeyFile: pkFile,
 			DisablePasswordLogin: !*webPwLogin, TrustedProxies: proxies,
 		}
-		switch cf, err := cloudflare.LoadConfig(*cfFile); {
-		case err == nil:
-			wc.Cloudflare = cloudflare.New(cf)
-			log.Info("cloudflare: pushing rules is on", "file", *cfFile)
-		case errors.Is(err, os.ErrNotExist):
-			log.Info("cloudflare: no config, pushing rules is off", "file", *cfFile)
-		default:
-			return err
+		wc.CloudflareFile = *cfFile
+		if wc.CloudflareFile == "" {
+			wc.CloudflareFile = filepath.Join(*dataDir, "cloudflare")
 		}
 		if err := startWeb(ctx, *webAddr, wc, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
 			return err

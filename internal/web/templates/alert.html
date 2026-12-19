@@ -43,7 +43,7 @@
   <div class="card-head"><h2>Cloudflare</h2>{{if not .Enabled}}<span class="muted">inte konfigurerat</span>{{end}}</div>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Done}}<p class="cf-done">{{.Done}}</p>{{end}}
-  {{if not .Enabled}}<p class="muted">Lägg en API-token i <code>/etc/socd/cloudflare</code> för att kunna skicka regler (se docs/deploy.md).</p>{{end}}
+  {{if not .Enabled}}<p class="muted">Lägg in en API-token under <a href="/settings/cloudflare">Cloudflare</a> för att kunna skicka regler.</p>{{end}}
   {{if .Suggestions}}
   <ul class="cf-list">
     {{range .Suggestions}}

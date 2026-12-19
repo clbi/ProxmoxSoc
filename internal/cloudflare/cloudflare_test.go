@@ -105,6 +105,7 @@ type fakeAPI struct {
 	bodies   []map[string]any
 	ruleset  []map[string]any // nil: no entry point
 	zoneName string
+	noZones  bool
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +129,14 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ok(map[string]any{"id": "ar1"})
 	case r.Method == "DELETE" && r.URL.Path == "/accounts/acc/firewall/access_rules/rules/ar1":
 		ok(map[string]any{"id": "ar1"})
+	case r.Method == "GET" && r.URL.Path == "/accounts/acc/firewall/access_rules/rules":
+		ok([]any{})
+	case r.Method == "GET" && r.URL.Path == "/zones" && !r.URL.Query().Has("name"):
+		if f.noZones {
+			ok([]any{})
+		} else {
+			ok([]any{map[string]any{"id": "z1"}})
+		}
 	case r.Method == "GET" && r.URL.Path == "/zones":
 		if r.URL.Query().Get("name") == f.zoneName {
 			ok([]any{map[string]any{"id": "z1"}})
@@ -220,5 +229,34 @@ func TestAPIError(t *testing.T) {
 	_, err := c.Push(context.Background(), Suggest(map[string]string{"src_ip": "203.0.113.7"}, "")[0], "x")
 	if err == nil || !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), "Authentication error") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestSaveConfigAndVerify(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "cf")
+	good := Config{Token: "tok_ABCDEFGHIJKLMNOPQRSTUVWXYZ", AccountID: "0123456789abcdef0123456789abcdef"}
+	if err := SaveConfig(p, good); err != nil {
+		t.Fatal(err)
+	}
+	if c, err := LoadConfig(p); err != nil || c.Token != good.Token || c.AccountID != good.AccountID {
+		t.Fatalf("%+v %v", c, err)
+	}
+	bad := good
+	bad.Token = "abc\naccount_id=x"
+	if err := SaveConfig(p, bad); err == nil {
+		t.Error("token with newline accepted")
+	}
+
+	f, c := newFake(t, "tok")
+	if err := c.Verify(context.Background()); err != nil {
+		t.Errorf("verify: %v", err)
+	}
+	f.noZones = true
+	if err := c.Verify(context.Background()); err == nil || !strings.Contains(err.Error(), "zoner") {
+		t.Errorf("no zones: %v", err)
+	}
+	_, c = newFake(t, "wrong")
+	if err := c.Verify(context.Background()); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Errorf("bad token: %v", err)
 	}
 }
