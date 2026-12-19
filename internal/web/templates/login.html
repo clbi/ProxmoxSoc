@@ -6,11 +6,22 @@
     <h1>Välkommen till socd</h1>
     <p class="muted">Säkerhetsövervakning för din Proxmox-miljö</p>
     {{with .Error}}<p class="alert-box">{{.}}</p>{{end}}
+    <p class="alert-box" id="passkey-error" hidden></p>
+    {{if .Passkeys}}
+    <button type="button" class="primary passkey-btn" id="passkey-login" hidden>
+      <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M15 8l3 3M17.5 5.5l2 2"/></svg>
+      Logga in med passkey</button>
+    <p class="muted small" id="passkey-unsupported" hidden>Webbläsaren kan inte använda passkeys här.</p>
+    {{end}}
+    {{if .PasswordLogin}}
+    {{if .Passkeys}}<div class="or"><span>eller</span></div>{{end}}
     <form method="post" action="/login">
       <label for="pw">Lösenord</label>
-      <input id="pw" type="password" name="password" autocomplete="current-password" autofocus required>
-      <button class="primary">Logga in</button>
+      <input id="pw" type="password" name="password" autocomplete="current-password" {{if not .Passkeys}}autofocus{{end}} required>
+      <button class="{{if .Passkeys}}ghost{{else}}primary{{end}}">Logga in med lösenord</button>
     </form>
+    {{end}}
   </section>
 </div>
+{{if .Passkeys}}<script src="/static/passkey.js" defer></script>{{end}}
 {{end}}

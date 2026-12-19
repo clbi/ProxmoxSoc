@@ -1,6 +1,6 @@
 // Package web serves socd's web interface: dashboard, alerts, rules and
 // search. It is meant for the local network only, behind TLS and a
-// password.
+// password or passkey.
 package web
 
 import (
@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strconv"
@@ -36,7 +37,19 @@ type Config struct {
 	Alerts       *alert.Store
 	Rules        func() []*rules.Rule // current rule set
 	PasswordFile string               // bcrypt hash, see HashPassword
-	Log          *slog.Logger
+	// Origin is the address users browse to, such as
+	// https://socd.example.com. Passkeys are bound to its host name and are
+	// off when it is empty.
+	Origin string
+	// PasskeyFile stores registered passkeys; socd must be able to write it.
+	PasskeyFile string
+	// DisablePasswordLogin turns off the password form while at least one
+	// passkey is registered.
+	DisablePasswordLogin bool
+	// TrustedProxies are reverse proxies (such as Caddy) whose
+	// X-Forwarded-For header gives the client's address.
+	TrustedProxies []netip.Prefix
+	Log            *slog.Logger
 	// AuditEvent, when set, receives an event for each login attempt so
 	// rules can watch the interface itself.
 	AuditEvent func(event.Event)
@@ -48,10 +61,11 @@ type Config struct {
 
 // Server is the web interface.
 type Server struct {
-	cfg  Config
-	auth *auth
-	tpl  map[string]*template.Template
-	mux  *http.ServeMux
+	cfg      Config
+	auth     *auth
+	passkeys *passkeys // nil when Origin is unset
+	tpl      map[string]*template.Template
+	mux      *http.ServeMux
 }
 
 // New returns a Server. It fails if the password file does not exist, so
@@ -68,6 +82,14 @@ func New(cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("web: password file: %w (create it with: socd web-passwd)", err)
 	}
 	s := &Server{cfg: cfg, auth: a, tpl: map[string]*template.Template{}, mux: http.NewServeMux()}
+	if cfg.Origin != "" {
+		if cfg.PasskeyFile == "" {
+			return nil, fmt.Errorf("web: Origin is set but PasskeyFile is empty")
+		}
+		if s.passkeys, err = newPasskeys(cfg.Origin, cfg.PasskeyFile); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -76,6 +98,14 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /login", s.loginPage)
 	s.mux.HandleFunc("POST /login", s.login)
 	s.mux.HandleFunc("POST /logout", s.logout)
+	s.mux.Handle("GET /passkeys", s.private(s.passkeysPage))
+	if s.passkeys != nil {
+		s.mux.HandleFunc("POST /passkeys/login/begin", s.loginBegin)
+		s.mux.HandleFunc("POST /passkeys/login/finish", s.loginFinish)
+		s.mux.Handle("POST /passkeys/register/begin", s.private(s.registerBegin))
+		s.mux.Handle("POST /passkeys/register/finish", s.private(s.registerFinish))
+		s.mux.Handle("POST /passkeys/remove", s.private(s.passkeyRemove))
+	}
 	s.mux.Handle("GET /{$}", s.private(s.dashboard))
 	s.mux.Handle("GET /alerts", s.private(s.alerts))
 	s.mux.Handle("GET /alerts/{id}", s.private(s.alertDetail))
@@ -113,7 +143,7 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys"}
 	for _, p := range pages {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
 		if err != nil {
@@ -128,7 +158,7 @@ func (s *Server) parseTemplates() error {
 // requests.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
-	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'")
 	h.Set("X-Content-Type-Options", "nosniff")
 	// same-origin, not no-referrer: with no-referrer browsers send "Origin: null"
 	// on form posts, which sameOrigin rightly rejects.
@@ -181,23 +211,69 @@ func (s *Server) fail(w http.ResponseWriter, err error) {
 	http.Error(w, "internt fel", http.StatusInternalServerError)
 }
 
-func clientIP(r *http.Request) string {
+// clientIP returns the client's address. Behind a trusted proxy it is the
+// rightmost X-Forwarded-For entry that is not itself a trusted proxy.
+func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if !s.trusted(host) {
+		return host
+	}
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0; i-- {
+		hop := strings.TrimSpace(hops[i])
+		if _, err := netip.ParseAddr(hop); err != nil {
+			break
+		}
+		host = hop
+		if !s.trusted(hop) {
+			break
+		}
 	}
 	return host
 }
 
+func (s *Server) trusted(ip string) bool {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	addr = addr.Unmap()
+	for _, p := range s.cfg.TrustedProxies {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// passwordLogin reports whether the password form is on. Turning it off
+// only takes effect while a passkey is registered, so removing the last
+// passkey on the server cannot lock the operator out.
+func (s *Server) passwordLogin() bool {
+	return !s.cfg.DisablePasswordLogin || s.passkeys == nil || s.passkeys.count() == 0
+}
+
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "login", nil)
+	s.render(w, "login", s.loginData(""))
+}
+
+func (s *Server) loginData(errMsg string) map[string]any {
+	return map[string]any{"Error": errMsg, "Passkeys": s.passkeys != nil, "PasswordLogin": s.passwordLogin()}
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !s.passwordLogin() {
+		w.WriteHeader(http.StatusForbidden)
+		s.render(w, "login", s.loginData("Inloggning med lösenord är avstängd. Använd en passkey."))
+		return
+	}
 	now := s.cfg.now()
 	ok, locked := s.auth.check(r.PostFormValue("password"), now)
-	ip := clientIP(r)
-	s.audit(ip, ok)
+	ip := s.clientIP(r)
+	s.auditLogin(ip, ok, "password", "")
 	if !ok {
 		msg := "Fel lösenord."
 		if now.Before(locked) {
@@ -205,25 +281,38 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		}
 		time.Sleep(time.Second)
 		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "login", map[string]any{"Error": msg})
+		s.render(w, "login", s.loginData(msg))
 		return
 	}
 	s.auth.newSession(w, now)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-func (s *Server) audit(ip string, ok bool) {
+// auditLogin records a login attempt. The message starts with
+// "login <result> from <ip>" for every method, so rules keep matching.
+func (s *Server) auditLogin(ip string, ok bool, method, key string) {
 	result := "failed"
 	if ok {
 		result = "succeeded"
 	}
-	s.cfg.Log.Info("web login", "result", result, "remote", ip)
+	s.cfg.Log.Info("web login", "result", result, "remote", ip, "method", method, "passkey", key)
+	msg := fmt.Sprintf("login %s from %s", result, ip)
+	switch {
+	case method == "passkey" && key != "":
+		msg += fmt.Sprintf(" with passkey %q", key)
+	case method == "passkey":
+		msg += " with passkey"
+	}
+	s.auditMessage(ip, msg)
+}
+
+func (s *Server) auditMessage(ip, msg string) {
 	if s.cfg.AuditEvent != nil {
 		now := s.cfg.now()
 		s.cfg.AuditEvent(event.Event{
 			Received: now, Timestamp: now, Host: "socd", App: "socd-web",
 			Facility: 10, Severity: 5, Transport: "internal", Source: ip,
-			Message: fmt.Sprintf("login %s from %s", result, ip),
+			Message: msg,
 		})
 	}
 }

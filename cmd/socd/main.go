@@ -32,6 +32,8 @@ func main() {
 		err = alertsCmd(os.Args[2:], os.Stdout)
 	case "web-passwd":
 		err = webPasswd(os.Args[2:])
+	case "web-passkey":
+		err = webPasskey(os.Args[2:], os.Stdout)
 	case "version":
 		fmt.Println(version)
 	case "-h", "--help", "help":
@@ -56,6 +58,7 @@ commands:
   sigma    import Sigma rules (e.g. from SigmaHQ) that socd can run
   alerts   list and acknowledge alerts
   web-passwd  set the password for the web interface
+  web-passkey list or remove passkeys for the web interface
   version  print version
 
 Run "socd <command> -h" for flags.

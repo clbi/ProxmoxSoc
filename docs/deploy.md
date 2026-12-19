@@ -143,12 +143,50 @@ Lägg till `ca.crt` från `/root/socd-pki` som betrodd CA i webbläsaren, så sl
 - **Regler:** villkor, antal larm de senaste 7 dygnen, test mot historiken, och möjlighet att tysta push för en regel i 1 timme till 1 vecka.
 - **Sök:** fritext med FTS5, filtrerat på värd och app.
 
+- **Inloggning:** passkeys, se nedan.
+
 Säkerhet:
 - Bara HTTPS, och sessionskakan är `Secure`, `HttpOnly` och `SameSite=Strict`.
-- POST-anrop från andra ursprung nekas, och CSP stänger av all JavaScript.
-- Efter 5 felaktiga lösenord inom 15 minuter låses inloggningen i 5 minuter.
-- Varje inloggningsförsök blir en händelse med `app: socd-web`, så att regler kan larma på dem.
-- Gränssnittet ska bara nås från det lokala nätet. Det ska aldrig exponeras via Caddy eller portforward.
+- POST-anrop från andra ursprung nekas. CSP tillåter bara socd:s eget skript (`passkey.js`), inga inline-skript.
+- Efter 5 misslyckade inloggningar (lösenord eller passkey) inom 15 minuter låses inloggningen i 5 minuter.
+- Varje inloggningsförsök blir en händelse med `app: socd-web` och meddelandet `login <succeeded|failed> from <ip>`, för passkeys följt av `with passkey "<namn>"`. Nya och borttagna nycklar blir `passkey added "<namn>" from <ip>` och `passkey removed …`.
+- Gränssnittet ska bara nås från det lokala nätet. Det får aldrig nås från internet, varken direkt, via portforward eller via en proxy som släpper in alla.
+
+### Passkeys
+
+Passkeys loggar in med Windows Hello, telefonen eller en säkerhetsnyckel. En passkey binds till ett värdnamn, så den fungerar inte mot en IP-adress eller med ett certifikat som webbläsaren varnar för. Det enklaste är att låta Caddy hämta ett certifikat från Let's Encrypt och skicka vidare till socd, men bara släppa in det lokala nätet:
+
+```caddyfile
+socd.example.com {
+	@outside not remote_ip private_ranges
+	abort @outside
+
+	reverse_proxy https://<socd-ip>:8443 {
+		transport http {
+			tls_trust_pool file /etc/caddy/socd-ca.crt
+		}
+	}
+}
+```
+
+`socd-ca.crt` är `ca.crt` från `/root/socd-pki`. Servercertifikatet måste ha socd:s IP-adress i `subjectAltName` (`socd-pki.sh server <namn> <ip>`). Låt den lokala DNS:en peka namnet på Caddy, så går trafiken aldrig ut på internet.
+
+Lägg sedan till i `SOCD_ARGS` i `/etc/default/socd`:
+
+```sh
+-web-origin https://socd.example.com -web-trusted-proxies <caddy-ip>
+```
+
+Starta om socd, logga in med lösenordet och gå till **Inloggning**. Lägg till minst två nycklar, till exempel Windows Hello och telefonen. När de fungerar kan lösenordsinloggningen stängas av med `-web-password-login=false`. Den gäller bara så länge minst en passkey finns.
+
+På servern:
+
+```sh
+socd web-passkey list              # registrerade nycklar
+socd web-passkey remove "YubiKey"  # spärra en borttappad nyckel, gäller direkt
+```
+
+Ge Caddy en fast adress (DHCP-reservation), eftersom `-web-trusted-proxies` pekar på den.
 
 ## Söka
 
