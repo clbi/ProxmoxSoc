@@ -1,0 +1,44 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Inloggning</h1>
+    <p class="muted">Passkeys loggar in med Windows Hello, telefonen eller en säkerhetsnyckel i stället för lösenord. Registrera minst två, så att du har en reserv.</p>
+  </div>
+</div>
+{{if not .Enabled}}
+<div class="card empty">Passkeys är avstängda. Starta socd med <code>-web-origin https://&lt;värdnamn&gt;</code> för att slå på dem. De kräver ett värdnamn och ett certifikat som webbläsaren litar på.</div>
+{{else}}
+{{with .Removed}}<p class="ok">Nyckeln ”{{.}}” är borttagen.</p>{{end}}
+<p class="alert-box" id="passkey-error" hidden></p>
+<p class="ok" id="passkey-ok" hidden></p>
+<div class="card">
+  <div class="card-head"><h2>Lägg till passkey</h2></div>
+  <form id="passkey-register" class="passkey-form">
+    <label for="pk-name">Namn</label>
+    <input id="pk-name" name="name" maxlength="64" placeholder="t.ex. Windows Hello eller YubiKey" required>
+    <button class="primary" id="passkey-add">Lägg till</button>
+  </form>
+  <p class="muted small" id="passkey-unsupported" hidden>Webbläsaren kan inte använda passkeys här.</p>
+</div>
+<div class="card table-card">
+  <div class="card-head"><h2>Registrerade nycklar</h2><span class="muted small">Lösenordsinloggning: {{if .PasswordLogin}}på{{else}}av{{end}}</span></div>
+  {{if .Passkeys}}
+  <table>
+    <thead><tr><th>Namn</th><th>Typ</th><th>Skapad</th><th>Senast använd</th><th></th></tr></thead>
+    <tbody>
+    {{range .Passkeys}}
+    <tr>
+      <td class="strong">{{.Name}}</td>
+      <td><span class="chip">{{if .Synced}}synkad{{else}}enhetsbunden{{end}}</span></td>
+      <td class="nowrap">{{ts .Created}}</td>
+      <td class="nowrap">{{ts .LastUsed}}</td>
+      <td class="right"><form method="post" action="/passkeys/remove"><input type="hidden" name="name" value="{{.Name}}"><button class="ghost">Ta bort</button></form></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p class="muted pad">Inga nycklar ännu.</p>{{end}}
+</div>
+<script src="/static/passkey.js" defer></script>
+{{end}}
+{{end}}

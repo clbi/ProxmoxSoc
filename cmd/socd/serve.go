@@ -10,8 +10,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -39,6 +41,10 @@ func serve(args []string) error {
 	haMin := fs.String("ha-min-severity", "high", "lowest severity pushed to Home Assistant")
 	webAddr := fs.String("web", ":8443", "address for the web interface over TLS (empty to disable)")
 	webPass := fs.String("web-password-file", "/etc/socd/web-password", "bcrypt hash for the web interface (socd web-passwd)")
+	webOrigin := fs.String("web-origin", "", "address users browse to, e.g. https://socd.example.com; turns on passkeys (empty: off)")
+	webPasskeys := fs.String("web-passkey-file", "", "where passkeys are stored (default <data>/web-passkeys.json)")
+	webPwLogin := fs.Bool("web-password-login", true, "allow password login; false turns it off while a passkey is registered")
+	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -142,7 +148,19 @@ func serve(args []string) error {
 	}
 
 	if *webAddr != "" {
-		if err := startWeb(ctx, *webAddr, *webPass, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
+		proxies, err := parsePrefixes(*webProxies)
+		if err != nil {
+			return fmt.Errorf("-web-trusted-proxies: %w", err)
+		}
+		pkFile := *webPasskeys
+		if pkFile == "" {
+			pkFile = filepath.Join(*dataDir, "web-passkeys.json")
+		}
+		wc := web.Config{
+			PasswordFile: *webPass, Origin: *webOrigin, PasskeyFile: pkFile,
+			DisablePasswordLogin: !*webPwLogin, TrustedProxies: proxies,
+		}
+		if err := startWeb(ctx, *webAddr, wc, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
 			return err
 		}
 	}
@@ -164,16 +182,14 @@ func serve(args []string) error {
 	return runErr
 }
 
-func startWeb(ctx context.Context, addr, passFile, certFile, keyFile string, st *store.Store,
+func startWeb(ctx context.Context, addr string, wc web.Config, certFile, keyFile string, st *store.Store,
 	alerts *alert.Store, det *alert.Detector, srv *ingest.Server, log *slog.Logger, start func(string, func() error)) error {
-	if _, err := os.Stat(passFile); os.IsNotExist(err) {
-		log.Warn("web interface disabled: no password file; create one with socd web-passwd", "file", passFile)
+	if _, err := os.Stat(wc.PasswordFile); os.IsNotExist(err) {
+		log.Warn("web interface disabled: no password file; create one with socd web-passwd", "file", wc.PasswordFile)
 		return nil
 	}
-	ui, err := web.New(web.Config{
-		Events: st, Alerts: alerts, Rules: det.Rules, PasswordFile: passFile, Log: log,
-		AuditEvent: srv.Submit,
-	})
+	wc.Events, wc.Alerts, wc.Rules, wc.Log, wc.AuditEvent = st, alerts, det.Rules, log, srv.Submit
+	ui, err := web.New(wc)
 	if err != nil {
 		return err
 	}
@@ -196,7 +212,7 @@ func startWeb(ctx context.Context, addr, passFile, certFile, keyFile string, st 
 	if err != nil {
 		return err
 	}
-	log.Info("listening", "transport", "https", "addr", l.Addr())
+	log.Info("listening", "transport", "https", "addr", l.Addr(), "passkeys", wc.Origin != "", "password_login", !wc.DisablePasswordLogin)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -210,6 +226,27 @@ func startWeb(ctx context.Context, addr, passFile, certFile, keyFile string, st 
 		return nil
 	})
 	return nil
+}
+
+// parsePrefixes parses a comma-separated list of IPs and CIDRs.
+func parsePrefixes(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(list, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("%q is not an IP or CIDR", f)
+		}
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 // loadRulesDir loads rules, treating a missing directory as no rules.

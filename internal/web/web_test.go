@@ -29,9 +29,16 @@ type env struct {
 	events *store.Store
 	audit  []event.Event
 	mu     sync.Mutex
+	dir    string
 }
 
 func setup(t *testing.T) *env {
+	t.Helper()
+	return setupWith(t, nil)
+}
+
+// setupWith lets a test adjust the configuration before the server starts.
+func setupWith(t *testing.T, adjust func(*Config)) *env {
 	t.Helper()
 	dir := t.TempDir()
 	hash, err := HashPassword(testPassword)
@@ -50,12 +57,16 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 
-	e := &env{alerts: alerts, events: events}
-	srv, err := New(Config{
+	e := &env{alerts: alerts, events: events, dir: dir}
+	cfg := Config{
 		Events: events, Alerts: alerts, Rules: func() []*rules.Rule { return rs },
 		PasswordFile: pwFile, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		AuditEvent: func(ev event.Event) { e.mu.Lock(); e.audit = append(e.audit, ev); e.mu.Unlock() },
-	})
+	}
+	if adjust != nil {
+		adjust(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,14 +87,13 @@ func setup(t *testing.T) *env {
 	return e
 }
 
-// client returns an HTTP client with a cookie jar that does not follow
-// redirects.
+// client returns an HTTP client with its own cookie jar that does not
+// follow redirects.
 func (e *env) client() *http.Client {
-	c := e.ts.Client()
-	jar := &cookieJar{}
-	c.Jar = jar
+	c := *e.ts.Client() // a copy: ts.Client returns the same client every time
+	c.Jar = &cookieJar{}
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return c
+	return &c
 }
 
 type cookieJar struct {
@@ -256,7 +266,8 @@ func TestSecurityHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'none'") ||
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "script-src 'self';") ||
+		strings.Contains(resp.Header.Get("Content-Security-Policy"), "unsafe") ||
 		resp.Header.Get("X-Frame-Options") != "DENY" ||
 		resp.Header.Get("Referrer-Policy") != "same-origin" {
 		t.Errorf("headers = %v", resp.Header)

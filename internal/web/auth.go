@@ -56,13 +56,9 @@ func newAuth(hashFile string) (*auth, error) {
 // check verifies a password, with lockout after repeated failures. The
 // hash is read on every attempt so a new password applies without restart.
 func (a *auth) check(pw string, now time.Time) (ok bool, lockedUntil time.Time) {
-	a.mu.Lock()
-	if now.Before(a.locked) {
-		defer a.mu.Unlock()
-		return false, a.locked
+	if until := a.lockedUntil(now); !until.IsZero() {
+		return false, until
 	}
-	a.mu.Unlock()
-
 	hash, err := os.ReadFile(a.hashFile)
 	if err == nil {
 		err = bcrypt.CompareHashAndPassword([]byte(strings.TrimSpace(string(hash))), []byte(pw))
@@ -70,7 +66,23 @@ func (a *auth) check(pw string, now time.Time) (ok bool, lockedUntil time.Time) 
 	if err == nil {
 		return true, time.Time{}
 	}
+	return false, a.failed(now)
+}
 
+// lockedUntil returns when the lockout ends, or zero when logins are open.
+// Password and passkey logins share it.
+func (a *auth) lockedUntil(now time.Time) time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now.Before(a.locked) {
+		return a.locked
+	}
+	return time.Time{}
+}
+
+// failed records a failed login and returns the lockout end, which is in
+// the past unless this failure triggered a lockout.
+func (a *auth) failed(now time.Time) time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cutoff := now.Add(-failureWindow)
@@ -85,7 +97,7 @@ func (a *auth) check(pw string, now time.Time) (ok bool, lockedUntil time.Time) 
 		a.locked = now.Add(lockout)
 		a.failures = nil
 	}
-	return false, a.locked
+	return a.locked
 }
 
 func (a *auth) sign(payload []byte) []byte {
