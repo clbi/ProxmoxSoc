@@ -162,7 +162,7 @@ func (e *env) login(t *testing.T) *http.Client {
 func TestRequiresLogin(t *testing.T) {
 	e := setup(t)
 	c := e.client()
-	for _, p := range []string{"/", "/alerts", "/alerts/1", "/rules", "/rules/ssh-bruteforce", "/search"} {
+	for _, p := range []string{"/", "/alerts", "/alerts/1", "/rules", "/rules/ssh-bruteforce", "/search", "/map"} {
 		resp, err := c.Get(e.ts.URL + p)
 		if err != nil {
 			t.Fatal(err)

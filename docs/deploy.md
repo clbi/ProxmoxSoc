@@ -192,6 +192,28 @@ Skapa token i Cloudflare under **My Profile → API Tokens → Create Token → 
 
 Konto-id syns i adressfältet på dash.cloudflare.com och under **Account Home → Account details**. Att spara eller ta bort token blir en händelse med `app: socd-web`. socd behöver nå `api.cloudflare.com` på port 443.
 
+### Världskarta
+
+**Världskarta** i menyn (och ett kort på översikten) visar var adresserna kommer ifrån:
+
+- **Attacker** (röda punkter och bågar hem): källadressen i larm (`src_ip`, `client_ip`, `rhost` eller `client`).
+- **Trafik** (cyan punkter): publika adresser i alla loggrader. För Caddys JSON-loggar räknas bara `client_ip`, så Cloudflares kantservrar syns inte som besökare.
+- Länder färgas efter aktivitet. Håll muspekaren över en punkt för plats, antal och de vanligaste adresserna.
+- Privata adresser, CGNAT och dokumentationsnät räknas aldrig.
+- Perioden kan vara 1 timme, 24 timmar eller 7 dagar. Trafiken räknas genom att läsa loggraderna i perioden; resultatet sparas i två minuter.
+
+Kartan behöver en GeoIP-databas i MaxMind-format i `/var/lib/socd/geoip.mmdb` (ändra med `-geoip`). Utan den är kartan tom och säger det. Hämta gratisdatabasen DB-IP Lite (stad, licens CC BY 4.0) med skriptet och lägg det i cron, så hålls den aktuell:
+
+```sh
+install -m 0755 deploy/geoip/update-geoip.sh /usr/local/sbin/
+/usr/local/sbin/update-geoip.sh
+echo '17 4 3 * * root /usr/local/sbin/update-geoip.sh' > /etc/cron.d/socd-geoip
+```
+
+socd läser in en ny fil inom en minut, utan omstart. GeoLite2-City eller -Country från MaxMind fungerar också (kräver konto). Med en landsdatabas hamnar punkterna mitt i landet. Stadsfilen är ca 130 MB på disk; socd mappar den i minnet och läser bara de delar som slås upp. socd behöver nå `download.db-ip.com` när skriptet körs.
+
+Bågarna slutar i Stockholm. Ändra med `-map-home lat,lon`.
+
 ### Passkeys
 
 Passkeys loggar in med Windows Hello, telefonen eller en säkerhetsnyckel. En passkey binds till ett värdnamn, så den fungerar inte mot en IP-adress eller med ett certifikat som webbläsaren varnar för. Det enklaste är att låta Caddy hämta ett certifikat från Let's Encrypt och skicka vidare till socd, men bara släppa in det lokala nätet:

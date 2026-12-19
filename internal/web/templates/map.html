@@ -1,0 +1,43 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>Världskarta</h1>
+    <p class="muted">Var attacker och trafik kommer ifrån · senaste {{.Range.Label}}</p>
+  </div>
+  <div class="map-controls">
+    <div class="seg">{{range .Layers}}<a href="/map?range={{$.Range.Key}}&layer={{.Key}}" {{if eq .Key $.Layer}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+    <div class="seg">{{range .Ranges}}<a href="/map?range={{.Key}}&layer={{$.Layer}}" {{if eq .Key $.Range.Key}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
+  </div>
+</div>
+
+{{with .Map}}
+<section class="kpis">
+  <div class="card kpi kpi-alerts"><div class="kpi-top"><span class="kpi-label">Larm med känd källa</span></div>
+    <div class="kpi-num">{{.Attacks}}</div><div class="kpi-sub muted">{{.AttackSrcs}} adresser</div></div>
+  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Loggrader med publik adress</span></div>
+    <div class="kpi-num">{{.Traffic}}</div><div class="kpi-sub muted">{{.TrafficSrc}} adresser</div></div>
+  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Länder</span></div>
+    <div class="kpi-num">{{.CountryN}}</div><div class="kpi-sub muted">{{if .Unlocated}}{{.Unlocated}} adresser utan plats{{else}}alla adresser placerade{{end}}</div></div>
+</section>
+
+<section class="card map-card map-full">
+    {{template "worldmap" .}}
+    <p class="muted small attribution">Karta: Natural Earth. {{if .HasGeo}}<a href="https://db-ip.com">IP Geolocation by DB-IP</a> eller MaxMind GeoLite2{{if not .GeoBuilt.IsZero}}, databas från {{.GeoBuilt.Format "2006-01-02"}}{{end}}.{{end}}</p>
+</section>
+
+<section class="card">
+    <div class="card-head"><h2>Mest aktiva länder</h2><span class="muted small">larm · loggrader</span></div>
+    {{if .Top}}
+    <ul class="toplist countrylist cols">
+      {{range .Top}}
+      <li class="{{.Kind}}">
+        <span><span class="flag">{{.Flag}}</span> {{.Name}}</span>
+        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} larm</b> · {{end}}{{.Traffic}} rader</span>
+        <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}<div class="empty">Inga publika adresser i perioden.</div>{{end}}
+</section>
+{{end}}
+{{end}}

@@ -22,6 +22,7 @@ import (
 	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/event"
+	"github.com/clbi/proxmoxsoc/internal/geo"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
 )
@@ -63,6 +64,10 @@ type Config struct {
 	CloudflareFile string
 	// CloudflareClient makes the API client (default: cloudflare.New).
 	CloudflareClient func(cloudflare.Config) CloudflareAPI
+	// Geo places addresses on the world map (nil: the map is empty).
+	Geo geo.Locator
+	// HomeLon and HomeLat are where attack arcs on the map end.
+	HomeLon, HomeLat float64
 	now              func() time.Time
 }
 
@@ -72,6 +77,7 @@ type Server struct {
 	auth     *auth
 	passkeys *passkeys // nil when Origin is unset
 	cf       cfState
+	traffic  trafficCache
 	tpl      map[string]*template.Template
 	mux      *http.ServeMux
 }
@@ -84,6 +90,9 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfg.SilentAfter == 0 {
 		cfg.SilentAfter = time.Hour
+	}
+	if cfg.HomeLon == 0 && cfg.HomeLat == 0 {
+		cfg.HomeLon, cfg.HomeLat = 18.07, 59.33 // Stockholm
 	}
 	a, err := newAuth(cfg.PasswordFile)
 	if err != nil {
@@ -132,6 +141,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
 	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
 	s.mux.Handle("GET /search", s.private(s.search))
+	s.mux.Handle("GET /map", s.private(s.worldMapPage))
 	return s, nil
 }
 
@@ -161,9 +171,9 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map"}
 	for _, p := range pages {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/"+p+".html")
 		if err != nil {
 			return fmt.Errorf("web: template %s: %w", p, err)
 		}
@@ -415,8 +425,19 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		donutIn = append(donutIn, donutInput{Label: sv.String(), Class: "sev-" + sv.String(), Value: bySev[sv]})
 	}
 
+	traffic, err := s.trafficAddrs(ctx, findRange("24h"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	top := topAttackers(recent, 6)
+	for i := range top {
+		top[i].Flag, top[i].Country = s.countryOf(top[i].Addr)
+	}
+
 	healthy := len(hosts) - silent
 	s.render(w, "dashboard", map[string]any{
+		"Map":        s.buildMap(alertAddrs(recent), traffic, 6),
 		"Total":      sum.Total,
 		"Sources":    rows,
 		"Hosts":      len(hosts),
@@ -430,7 +451,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		"Latest":     latest,
 		"Donut":      donut(donutIn),
 		"Alerts24h":  len(recent),
-		"TopSources": topAttackers(recent, 6),
+		"TopSources": top,
 		"RuleCount":  len(s.cfg.Rules()),
 	})
 }
