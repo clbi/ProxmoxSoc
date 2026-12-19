@@ -182,7 +182,7 @@ func topAttackers(list []alert.Stored, n int) []attacker {
 	m := map[string]*agg{}
 	for _, a := range list {
 		addr := ""
-		for _, k := range []string{"src_ip", "client_ip", "rhost", "client"} {
+		for _, k := range []string{"src_ip", "client_ip", "c-ip", "rhost", "client"} {
 			if v := a.Fields[k]; v != "" {
 				addr = strings.TrimPrefix(v, "::ffff:")
 				break
