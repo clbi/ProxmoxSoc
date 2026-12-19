@@ -38,8 +38,9 @@ type Suggestion struct {
 	Unsafe string
 }
 
-// Address fields, in the order rules use them.
-var addrFields = []string{"src_ip", "client_ip", "rhost", "client"}
+// Address fields, in the order rules use them; c-ip is the Sigma
+// webserver name.
+var addrFields = []string{"src_ip", "client_ip", "c-ip", "rhost", "client"}
 
 // Address returns the alert's remote address, if any.
 func Address(fields map[string]string) (netip.Addr, bool) {
@@ -151,17 +152,14 @@ var pathPrefix = regexp.MustCompile(`^/[A-Za-z0-9._-]{2,64}`)
 var hostName = regexp.MustCompile(`^(?i)[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 
 func probedPath(fields map[string]string) (host, prefix string, ok bool) {
-	host = strings.ToLower(strings.TrimSpace(fields["vhost"]))
+	host = strings.ToLower(strings.TrimSpace(first(fields, "vhost", "cs-host")))
 	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host[i:], "]") {
 		host = host[:i]
 	}
-	if !hostName.MatchString(host) {
-		return "", "", false
+	if _, err := netip.ParseAddr(host); err == nil || !hostName.MatchString(host) {
+		return "", "", false // an address has no zone
 	}
-	uri := fields["uri"]
-	if uri == "" {
-		uri = fields["path"]
-	}
+	uri := first(fields, "uri", "c-uri", "path")
 	prefix = pathPrefix.FindString(uri)
 	if prefix == "" || prefix == "/index.html" {
 		return "", "", false
@@ -172,4 +170,14 @@ func probedPath(fields map[string]string) (host, prefix string, ok bool) {
 // quote makes a string literal for Cloudflare's rules language.
 func quote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// first returns the first non-empty field of keys.
+func first(fields map[string]string, keys ...string) string {
+	for _, k := range keys {
+		if v := fields[k]; v != "" {
+			return v
+		}
+	}
+	return ""
 }
