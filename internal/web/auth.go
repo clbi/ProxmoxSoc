@@ -19,9 +19,13 @@ import (
 const (
 	sessionCookie = "socd_session"
 	sessionTTL    = 12 * time.Hour
-	maxFailures   = 5
+	maxFailures   = 5 // per client address
 	failureWindow = 15 * time.Minute
 	lockout       = 5 * time.Minute
+	// maxPasswordFailures bounds password guesses from all addresses
+	// together, against guessing spread over many addresses.
+	maxPasswordFailures = 50
+	maxTracked          = 10000 // client addresses kept in memory
 )
 
 // HashPassword returns a bcrypt hash for the password file.
@@ -38,8 +42,10 @@ type auth struct {
 	key      []byte // signs session cookies; new on every start
 
 	mu       sync.Mutex
-	failures []time.Time
-	locked   time.Time
+	failures map[string][]time.Time // per client address
+	locked   map[string]time.Time
+	pwFails  []time.Time // password failures from all addresses
+	pwLocked time.Time
 }
 
 func newAuth(hashFile string) (*auth, error) {
@@ -50,14 +56,21 @@ func newAuth(hashFile string) (*auth, error) {
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	return &auth{hashFile: hashFile, key: key}, nil
+	return &auth{hashFile: hashFile, key: key, failures: map[string][]time.Time{}, locked: map[string]time.Time{}}, nil
 }
 
-// check verifies a password, with lockout after repeated failures. The
-// hash is read on every attempt so a new password applies without restart.
-func (a *auth) check(pw string, now time.Time) (ok bool, lockedUntil time.Time) {
-	if until := a.lockedUntil(now); !until.IsZero() {
+// check verifies a password from ip, with lockout after repeated failures.
+// The hash is read on every attempt so a new password applies without
+// restart.
+func (a *auth) check(pw, ip string, now time.Time) (ok bool, lockedUntil time.Time) {
+	if until := a.lockedUntil(ip, now); !until.IsZero() {
 		return false, until
+	}
+	a.mu.Lock()
+	pwLocked := now.Before(a.pwLocked)
+	a.mu.Unlock()
+	if pwLocked {
+		return false, a.pwLocked
 	}
 	hash, err := os.ReadFile(a.hashFile)
 	if err == nil {
@@ -66,38 +79,72 @@ func (a *auth) check(pw string, now time.Time) (ok bool, lockedUntil time.Time) 
 	if err == nil {
 		return true, time.Time{}
 	}
-	return false, a.failed(now)
+	a.mu.Lock()
+	a.pwFails = append(recent(a.pwFails, now), now)
+	if len(a.pwFails) >= maxPasswordFailures {
+		a.pwLocked = now.Add(lockout)
+		a.pwFails = nil
+	}
+	a.mu.Unlock()
+	return false, a.failed(ip, now)
 }
 
-// lockedUntil returns when the lockout ends, or zero when logins are open.
+// lockedUntil returns when the lockout for ip ends, or zero when it may try.
 // Password and passkey logins share it.
-func (a *auth) lockedUntil(now time.Time) time.Time {
+func (a *auth) lockedUntil(ip string, now time.Time) time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if now.Before(a.locked) {
-		return a.locked
+	if t := a.locked[ip]; now.Before(t) {
+		return t
 	}
 	return time.Time{}
 }
 
-// failed records a failed login and returns the lockout end, which is in
-// the past unless this failure triggered a lockout.
-func (a *auth) failed(now time.Time) time.Time {
+// failed records a failed login from ip and returns the lockout end, which
+// is in the past unless this failure triggered a lockout.
+func (a *auth) failed(ip string, now time.Time) time.Time {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if len(a.failures) >= maxTracked {
+		a.prune(now)
+	}
+	fs := append(recent(a.failures[ip], now), now)
+	if len(fs) >= maxFailures {
+		a.locked[ip] = now.Add(lockout)
+		delete(a.failures, ip)
+		return a.locked[ip]
+	}
+	a.failures[ip] = fs
+	return a.locked[ip]
+}
+
+// prune forgets addresses with no recent failures and no lockout. If that
+// is not enough, it forgets them all rather than grow without bound.
+func (a *auth) prune(now time.Time) {
+	for ip, fs := range a.failures {
+		if len(recent(fs, now)) == 0 {
+			delete(a.failures, ip)
+		}
+	}
+	for ip, t := range a.locked {
+		if !now.Before(t) {
+			delete(a.locked, ip)
+		}
+	}
+	if len(a.failures) >= maxTracked {
+		clear(a.failures)
+	}
+}
+
+func recent(ts []time.Time, now time.Time) []time.Time {
 	cutoff := now.Add(-failureWindow)
-	kept := a.failures[:0]
-	for _, t := range a.failures {
+	kept := ts[:0]
+	for _, t := range ts {
 		if t.After(cutoff) {
 			kept = append(kept, t)
 		}
 	}
-	a.failures = append(kept, now)
-	if len(a.failures) >= maxFailures {
-		a.locked = now.Add(lockout)
-		a.failures = nil
-	}
-	return a.locked
+	return kept
 }
 
 func (a *auth) sign(payload []byte) []byte {

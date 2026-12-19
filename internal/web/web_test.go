@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -197,13 +198,53 @@ func TestLoginFailureAndAudit(t *testing.T) {
 }
 
 func TestLockout(t *testing.T) {
-	a := &auth{hashFile: "/nonexistent", key: []byte("k")}
+	a, err := newAuth(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now()
 	for i := 0; i < maxFailures; i++ {
-		a.check("x", now)
+		a.check("x", "203.0.113.7", now)
 	}
-	if ok, locked := a.check("x", now.Add(time.Second)); ok || !locked.After(now) {
+	if ok, locked := a.check("x", "203.0.113.7", now.Add(time.Second)); ok || !locked.After(now) {
 		t.Errorf("not locked: %v %v", ok, locked)
+	}
+	// Another address is not locked out by the first one's failures, so an
+	// attacker cannot lock the operator out.
+	if !a.lockedUntil("192.168.200.31", now.Add(time.Second)).IsZero() {
+		t.Error("lockout spilled over to another address")
+	}
+	if !a.lockedUntil("203.0.113.7", now.Add(lockout+time.Second)).IsZero() {
+		t.Error("lockout did not end")
+	}
+}
+
+func TestPasswordGuessesFromManyAddresses(t *testing.T) {
+	a, err := newAuth(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for i := 0; i < maxPasswordFailures; i++ {
+		a.check("x", fmt.Sprintf("198.51.100.%d", i), now)
+	}
+	if _, locked := a.check("x", "192.168.200.31", now); !locked.After(now) {
+		t.Error("password guesses spread over many addresses were not limited")
+	}
+	// Passkeys are not affected by the password limit.
+	if !a.lockedUntil("192.168.200.31", now).IsZero() {
+		t.Error("password limit locked out passkeys")
+	}
+}
+
+func TestLockoutMemoryBounded(t *testing.T) {
+	a, _ := newAuth(os.DevNull)
+	now := time.Now()
+	for i := 0; i < maxTracked+100; i++ {
+		a.failed(fmt.Sprintf("10.%d.%d.%d", i>>16&255, i>>8&255, i&255), now)
+	}
+	if len(a.failures) > maxTracked {
+		t.Errorf("tracking %d addresses", len(a.failures))
 	}
 }
 

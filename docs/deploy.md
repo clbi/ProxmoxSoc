@@ -148,9 +148,9 @@ Lägg till `ca.crt` från `/root/socd-pki` som betrodd CA i webbläsaren, så sl
 Säkerhet:
 - Bara HTTPS, och sessionskakan är `Secure`, `HttpOnly` och `SameSite=Strict`.
 - POST-anrop från andra ursprung nekas. CSP tillåter bara socd:s eget skript (`passkey.js`), inga inline-skript.
-- Efter 5 misslyckade inloggningar (lösenord eller passkey) inom 15 minuter låses inloggningen i 5 minuter.
+- Efter 5 misslyckade inloggningar (lösenord eller passkey) inom 15 minuter från samma adress låses den adressen i 5 minuter. Andra adresser påverkas inte, så ingen kan låsa ute dig. Efter 50 felaktiga lösenord från alla adresser tillsammans stängs lösenordsinloggningen i 5 minuter; passkeys fungerar ändå.
 - Varje inloggningsförsök blir en händelse med `app: socd-web` och meddelandet `login <succeeded|failed> from <ip>`, för passkeys följt av `with passkey "<namn>"`. Nya och borttagna nycklar blir `passkey added "<namn>" from <ip>` och `passkey removed …`.
-- Gränssnittet ska bara nås från det lokala nätet. Det får aldrig nås från internet, varken direkt, via portforward eller via en proxy som släpper in alla.
+- Nås gränssnittet från internet ska lösenordsinloggningen vara avstängd (`-web-password-login=false`), så att bara passkeys fungerar. Öppna aldrig port 8443 direkt.
 
 ### Passkeys
 
@@ -187,6 +187,41 @@ socd web-passkey remove "YubiKey"  # spärra en borttappad nyckel, gäller direk
 ```
 
 Ge Caddy en fast adress (DHCP-reservation), eftersom `-web-trusted-proxies` pekar på den.
+
+#### Via Cloudflare
+
+Ska socd nås utifrån via Cloudflare-proxyn, släpp in Cloudflares adresser ([ips-v4](https://www.cloudflare.com/ips-v4), [ips-v6](https://www.cloudflare.com/ips-v6)) och lokala nätet, och skicka vidare besökarens riktiga adress från `CF-Connecting-IP`. Annars ser socd bara Cloudflare och spärrar fel adresser:
+
+```caddyfile
+(socd_upstream) {
+	transport http {
+		tls_trust_pool file /etc/caddy/socd-ca.crt
+		tls_server_name socd
+	}
+}
+
+socd.example.com {
+	@cloudflare remote_ip <Cloudflares adresser>
+	@lan remote_ip private_ranges
+
+	handle @cloudflare {
+		reverse_proxy https://<socd-ip>:8443 {
+			header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+			import socd_upstream
+		}
+	}
+	handle @lan {
+		reverse_proxy https://<socd-ip>:8443 {
+			import socd_upstream
+		}
+	}
+	handle {
+		abort
+	}
+}
+```
+
+Registrera dina passkeys först och sätt sedan `-web-password-login=false`.
 
 ## Söka
 
