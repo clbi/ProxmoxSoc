@@ -136,7 +136,7 @@
     <div class="host {{if .Silent}}silent{{end}}">
       <a class="host-head" href="/search?host={{.Host}}&since=24h0m0s">
         <span class="status"></span>
-        <span class="src-name">{{.Host}}</span>
+        <span class="src-name">{{if .Host}}{{.Host}}{{else}}<i class="muted" title="Händelser som kom in utan värdnamn i syslog-huvudet">okänd värd</i>{{end}}</span>
         <span class="src-count">{{.Count}}</span>
         <span class="muted small">{{if .Silent}}tyst · {{end}}{{ago .Last}}</span>
       </a>
