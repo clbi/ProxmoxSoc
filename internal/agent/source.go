@@ -58,6 +58,9 @@ func runLines(ctx context.Context, name string, args []string, fn func(line []by
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{w: &stderr, n: 4096}
+	// Don't hang on a child process that keeps stderr open after the
+	// command itself has been killed.
+	cmd.WaitDelay = 2 * time.Second
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return err
