@@ -123,8 +123,9 @@ func DefaultChannels() []Channel {
 			4732, 4733, 4756, // group membership
 		}},
 		{Name: "System", EventIDs: []int{
-			104,              // event log cleared
-			7045,             // service installed
+			104,        // event log cleared
+			7045,       // service installed
+			7034, 7040, // service crashed, start type changed (e.g. disabled)
 			1074, 6005, 6006, // shutdown, restart, event log started and stopped
 		}},
 		{Name: "Microsoft-Windows-Windows Defender/Operational", EventIDs: []int{

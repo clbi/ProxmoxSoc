@@ -87,7 +87,18 @@ for i in $(seq 1 60); do
 		grep -- "$want\|socd-agent" <<<"$out"
 		check_volume
 		grep -q "started version=e2e" <<<"$out" || { echo "agent start message missing"; exit 1; }
-		exit 0
+		# Stopping the service must tell socd.
+		$sudo "$work/socd-agent$ext" uninstall
+		for j in $(seq 1 15); do
+			out=$(search -app socd-agent)
+			if grep -q "stopped reason=" <<<"$out"; then
+				grep "stopped reason=" <<<"$out"
+				exit 0
+			fi
+			sleep 2
+		done
+		echo "no stopped line after uninstall"
+		exit 1
 	fi
 	sleep 2
 done

@@ -88,15 +88,15 @@ func runCmd(args []string) error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return run(ctx, *configFile, log)
+	return run(ctx, *configFile, log, stopReason)
 }
 
-func run(ctx context.Context, configFile string, log *slog.Logger) error {
+func run(ctx context.Context, configFile string, log *slog.Logger, reason func() string) error {
 	cfg, err := agent.LoadConfig(configFile)
 	if err != nil {
 		return err
 	}
-	a := &agent.Agent{Config: cfg, Version: version, Log: log}
+	a := &agent.Agent{Config: cfg, Version: version, Log: log, StopReason: reason}
 	return a.Run(ctx)
 }
 
