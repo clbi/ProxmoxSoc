@@ -132,6 +132,7 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("GET /{$}", s.private(s.dashboard))
 	s.mux.Handle("GET /alerts", s.private(s.alerts))
 	s.mux.Handle("GET /alerts/{id}", s.private(s.alertDetail))
+	s.mux.Handle("POST /alerts/ack-all", s.private(s.alertAckAll))
 	s.mux.Handle("POST /alerts/{id}/status", s.private(s.alertStatus))
 	s.mux.Handle("POST /alerts/{id}/cloudflare", s.private(s.cloudflarePush))
 	s.mux.Handle("POST /alerts/{id}/cloudflare/{rid}/remove", s.private(s.cloudflareRemove))
@@ -470,7 +471,26 @@ func (s *Server) alerts(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.render(w, "alerts", map[string]any{"Alerts": list, "Status": status})
+	var newest int64
+	for _, a := range list {
+		newest = max(newest, a.ID)
+	}
+	s.render(w, "alerts", map[string]any{"Alerts": list, "Status": status, "Newest": newest})
+}
+
+// alertAckAll acknowledges all open alerts up to the newest one the list
+// showed.
+func (s *Server) alertAckAll(w http.ResponseWriter, r *http.Request) {
+	upTo, err := strconv.ParseInt(r.PostFormValue("upto"), 10, 64)
+	if err != nil || upTo <= 0 {
+		http.Error(w, "bad upto", http.StatusBadRequest)
+		return
+	}
+	if _, err := s.cfg.Alerts.AckOpen(r.Context(), upTo); err != nil {
+		s.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/alerts", http.StatusSeeOther)
 }
 
 func pathID(r *http.Request) (int64, bool) {

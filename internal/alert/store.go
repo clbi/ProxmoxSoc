@@ -141,6 +141,18 @@ func (s *Store) SetStatus(ctx context.Context, id int64, status string) error {
 	return nil
 }
 
+// AckOpen acknowledges every open alert with an id up to upTo, so alerts
+// that arrive after the list was shown stay open. It returns how many
+// alerts changed.
+func (s *Store) AckOpen(ctx context.Context, upTo int64) (int64, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE alerts SET status = ?, updated = ? WHERE status = ? AND id <= ?`,
+		StatusAcked, time.Now().UnixNano(), StatusOpen, upTo)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // Query selects alerts.
 type Query struct {
 	Status      string // empty: any

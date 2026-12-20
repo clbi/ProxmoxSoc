@@ -4,6 +4,12 @@
     <h1>Larm</h1>
     <p class="muted">Larm som regelmotorn har skapat. Kvittera det du har tittat på, stäng det som är hanterat.</p>
   </div>
+  {{if and (eq .Status "open") .Alerts}}
+  <form method="post" action="/alerts/ack-all" class="inline">
+    <input type="hidden" name="upto" value="{{.Newest}}">
+    <button class="primary">Kvittera alla</button>
+  </form>
+  {{end}}
 </div>
 <nav class="tabs">
   <a href="/alerts?status=open" {{if eq .Status "open"}}aria-current="page"{{end}}>Öppna</a>
