@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -333,6 +334,49 @@ func TestCrossOriginPostRejected(t *testing.T) {
 	a, _ := e.alerts.Get(context.Background(), 1)
 	if a.Status != alert.StatusOpen {
 		t.Error("status changed by cross-origin post")
+	}
+}
+
+func TestAlertAckAll(t *testing.T) {
+	e := setup(t)
+	c := e.login(t)
+	ctx := context.Background()
+
+	_, body := e.get(t, c, "/alerts")
+	if !strings.Contains(body, "Kvittera alla") {
+		t.Fatal("open list has no ack-all button")
+	}
+	open, _ := e.alerts.List(ctx, alert.Query{Status: alert.StatusOpen})
+	if len(open) == 0 {
+		t.Fatal("no open alerts in setup")
+	}
+	var newest int64
+	for _, a := range open {
+		newest = max(newest, a.ID)
+	}
+	// An alert that arrives after the page was shown stays open.
+	late, err := e.alerts.Add(ctx, rules.Alert{RuleID: "late", Title: "late", Time: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := e.post(t, c, "/alerts/ack-all", url.Values{"upto": {strconv.FormatInt(newest, 10)}})
+	resp.Body.Close()
+	left, _ := e.alerts.List(ctx, alert.Query{Status: alert.StatusOpen})
+	if len(left) != 1 || left[0].ID != late {
+		t.Errorf("open after ack-all = %+v", left)
+	}
+	for _, a := range open {
+		if got, _ := e.alerts.Get(ctx, a.ID); got.Status != alert.StatusAcked {
+			t.Errorf("alert %d status = %s", a.ID, got.Status)
+		}
+	}
+	resp = e.post(t, c, "/alerts/ack-all", url.Values{"upto": {"x"}})
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("bad upto: %d", resp.StatusCode)
+	}
+	if _, body := e.get(t, c, "/alerts?status=acked"); strings.Contains(body, "Kvittera alla") {
+		t.Error("ack-all button on acked tab")
 	}
 }
 
