@@ -129,16 +129,22 @@
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>Källor</h2><span class="muted small">värd · app · händelser senaste dygnet</span></div>
+  <div class="card-head"><h2>Källor</h2><span class="muted small">värd · appar · händelser senaste dygnet</span></div>
   {{if .Sources}}
-  <div class="sources">
+  <div class="hosts">
     {{range .Sources}}
-    <a class="source {{if .Silent}}silent{{end}}" href="/search?host={{.Host}}&app={{.App}}&since=24h0m0s">
-      <span class="status"></span>
-      <span class="src-name">{{.Host}}<small>{{.App}}</small></span>
-      <span class="src-count">{{.Count}}</span>
-      <span class="muted small">{{if .Silent}}tyst · {{end}}{{ago .Last}}</span>
-    </a>
+    <div class="host {{if .Silent}}silent{{end}}">
+      <a class="host-head" href="/search?host={{.Host}}&since=24h0m0s">
+        <span class="status"></span>
+        <span class="src-name">{{.Host}}</span>
+        <span class="src-count">{{.Count}}</span>
+        <span class="muted small">{{if .Silent}}tyst · {{end}}{{ago .Last}}</span>
+      </a>
+      <div class="host-apps">
+        {{range .Apps}}<a class="app-chip {{if .Silent}}silent{{end}}" href="/search?host={{.Host}}&app={{.App}}&since=24h0m0s" title="{{if .Silent}}tyst · {{end}}{{ago .Last}}">{{.App}} <b>{{.Count}}</b></a>{{end}}
+        {{if .MoreApps}}<a class="app-chip more" href="/search?host={{.Host}}&since=24h0m0s">+{{.MoreApps}} till</a>{{end}}
+      </div>
+    </div>
     {{end}}
   </div>
   {{else}}<div class="empty">Inga källor har skickat något det senaste dygnet.</div>{{end}}

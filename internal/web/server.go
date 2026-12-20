@@ -361,6 +361,55 @@ type sourceRow struct {
 	Silent bool
 }
 
+// hostRow is one machine on the overview, with the apps it logged from.
+type hostRow struct {
+	Host     string
+	Count    int64
+	Last     time.Time
+	Silent   bool // every app on the host is silent
+	Apps     []sourceRow
+	MoreApps int
+}
+
+// maxHostApps is how many apps each host shows on the overview.
+const maxHostApps = 6
+
+// groupByHost turns per host+app stats (most events first) into one row per
+// host, busiest host first, so that every host that logged shows up.
+func groupByHost(srcs []store.SourceStat, now time.Time, silentAfter time.Duration) []hostRow {
+	idx := map[string]int{}
+	var hosts []hostRow
+	for _, src := range srcs {
+		i, ok := idx[src.Host]
+		if !ok {
+			i = len(hosts)
+			idx[src.Host] = i
+			hosts = append(hosts, hostRow{Host: src.Host, Silent: true})
+		}
+		h := &hosts[i]
+		row := sourceRow{SourceStat: src, Silent: now.Sub(src.Last) > silentAfter}
+		h.Count += src.Count
+		if src.Last.After(h.Last) {
+			h.Last = src.Last
+		}
+		if !row.Silent {
+			h.Silent = false
+		}
+		if len(h.Apps) < maxHostApps {
+			h.Apps = append(h.Apps, row)
+		} else {
+			h.MoreApps++
+		}
+	}
+	sort.SliceStable(hosts, func(i, j int) bool {
+		if hosts[i].Count != hosts[j].Count {
+			return hosts[i].Count > hosts[j].Count
+		}
+		return hosts[i].Host < hosts[j].Host
+	})
+	return hosts
+}
+
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := s.cfg.now()
@@ -385,27 +434,12 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var rows []sourceRow
-	hosts := map[string]bool{}
-	silentHosts := map[string]bool{}
-	for _, src := range sum.Sources {
-		row := sourceRow{SourceStat: src, Silent: now.Sub(src.Last) > s.cfg.SilentAfter}
-		rows = append(rows, row)
-		hosts[src.Host] = true
-		if !row.Silent {
-			silentHosts[src.Host] = false
-		} else if _, seen := silentHosts[src.Host]; !seen {
-			silentHosts[src.Host] = true
-		}
-	}
+	hostRows := groupByHost(sum.Sources, now, s.cfg.SilentAfter)
 	silent := 0
-	for _, isSilent := range silentHosts {
-		if isSilent {
+	for _, h := range hostRows {
+		if h.Silent {
 			silent++
 		}
-	}
-	if len(rows) > 12 {
-		rows = rows[:12]
 	}
 
 	sevs := []rules.Severity{rules.Critical, rules.High, rules.Medium, rules.Low}
@@ -441,16 +475,16 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		top[i].Flag, top[i].Country = s.countryOf(top[i].Addr)
 	}
 
-	healthy := len(hosts) - silent
+	healthy := len(hostRows) - silent
 	s.render(w, "dashboard", map[string]any{
 		"Refresh":    autoRefresh,
 		"Map":        s.buildMap(alertAddrs(recent), traffic, 6),
 		"Total":      sum.Total,
-		"Sources":    rows,
-		"Hosts":      len(hosts),
+		"Sources":    hostRows,
+		"Hosts":      len(hostRows),
 		"Silent":     silent,
 		"Healthy":    healthy,
-		"Ring":       ring(healthy, len(hosts)),
+		"Ring":       ring(healthy, len(hostRows)),
 		"Area":       areaChart(sum.Buckets, 760, 200),
 		"Spark":      sparkline(sum.Buckets, 120, 32),
 		"Open":       open,
