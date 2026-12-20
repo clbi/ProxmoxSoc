@@ -444,3 +444,23 @@ func TestShortPassword(t *testing.T) {
 		t.Error("short password accepted")
 	}
 }
+
+func TestGroupByHost(t *testing.T) {
+	now := time.Now()
+	var srcs []store.SourceStat
+	// pve logs from many busy apps; the desktop is quiet but must still show.
+	for i := 0; i < 14; i++ {
+		srcs = append(srcs, store.SourceStat{Host: "pve", App: fmt.Sprintf("app%02d", i), Count: int64(100 - i), Last: now})
+	}
+	srcs = append(srcs, store.SourceStat{Host: "desktop", App: "eventlog", Count: 3, Last: now.Add(-2 * time.Hour)})
+	hosts := groupByHost(srcs, now, time.Hour)
+	if len(hosts) != 2 || hosts[0].Host != "pve" || hosts[1].Host != "desktop" {
+		t.Fatalf("hosts = %+v", hosts)
+	}
+	if p := hosts[0]; len(p.Apps) != maxHostApps || p.MoreApps != 14-maxHostApps || p.Silent || p.Apps[0].App != "app00" {
+		t.Errorf("pve = %+v", p)
+	}
+	if d := hosts[1]; !d.Silent || d.Count != 3 || len(d.Apps) != 1 {
+		t.Errorf("desktop = %+v", d)
+	}
+}
