@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -64,7 +65,9 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 	status <- svc.Status{State: svc.StartPending}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, s.configFile, s.log) }()
+	var reason atomic.Value
+	reason.Store("stop")
+	go func() { done <- run(ctx, s.configFile, s.log, func() string { return reason.Load().(string) }) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for {
 		select {
@@ -80,6 +83,9 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 			case svc.Interrogate:
 				status <- c.CurrentStatus
 			case svc.Stop, svc.Shutdown:
+				if c.Cmd == svc.Shutdown {
+					reason.Store("shutdown")
+				}
 				status <- svc.Status{State: svc.StopPending}
 				cancel()
 				select {

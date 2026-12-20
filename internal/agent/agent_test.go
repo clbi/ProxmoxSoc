@@ -333,7 +333,7 @@ func TestAgentToSocd(t *testing.T) {
 		{App: "sshd", ProcID: "1", Message: "Failed password for root from 203.0.113.9", Facility: FacilityAuthPriv, Severity: SevWarning, Source: "fake", Cursor: "c1"},
 		{App: "Microsoft-Windows-Security-Auditing", MsgID: "4625", Message: "EventID=4625 IpAddress=203.0.113.9", Facility: FacilityAuthPriv, Severity: SevWarning, Source: "fake", Cursor: "c2"},
 	}}
-	a := &Agent{Config: cfg, Version: "test", Log: quiet, Sources: []Source{src}}
+	a := &Agent{Config: cfg, Version: "test", Log: quiet, Sources: []Source{src}, StopReason: func() string { return "shutdown" }}
 	actx, stop := context.WithCancel(ctx)
 	done := make(chan error)
 	go func() { done <- a.Run(actx) }()
@@ -355,6 +355,11 @@ func TestAgentToSocd(t *testing.T) {
 	stop()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	// The last line tells socd why the agent stopped.
+	evs = sink.wait(t, 4)
+	if !strings.HasPrefix(evs[3].Message, "stopped reason=shutdown version=test") {
+		t.Errorf("last event = %+v", evs[3])
 	}
 	st, _ := LoadState(cfg.StateFile)
 	if st.Get("fake") != "c2" {

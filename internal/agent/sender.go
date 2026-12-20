@@ -55,13 +55,9 @@ type Sender struct {
 	closed chan struct{} // closed when socd ends the connection
 }
 
-// Run sends records from in until ctx is done or in is closed.
+// Run sends records from in until ctx is done or in is closed. Call Close
+// (or Final) afterwards.
 func (s *Sender) Run(ctx context.Context, in <-chan Record) {
-	defer func() {
-		if s.conn != nil {
-			s.conn.Close()
-		}
-	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -129,6 +125,24 @@ func (s *Sender) send(ctx context.Context, r Record) bool {
 			s.State.Set(r.Source, r.Cursor)
 		}
 		return true
+	}
+}
+
+// Final sends r, waiting at most timeout, and closes the connection. It
+// is used for the agent's last line when it stops.
+func (s *Sender) Final(r Record, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	ok := s.send(ctx, r)
+	s.Close()
+	return ok
+}
+
+// Close closes the connection to socd.
+func (s *Sender) Close() {
+	if s.conn != nil {
+		s.conn.Close()
+		s.conn = nil
 	}
 }
 

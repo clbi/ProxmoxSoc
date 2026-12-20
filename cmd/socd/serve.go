@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,6 +50,7 @@ func serve(args []string) error {
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
 	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
+	agentSilent := fs.Duration("agent-silent-after", 15*time.Minute, "alert when a socd-agent has sent nothing for this long (0 turns it off)")
 	mapHome := fs.String("map-home", "59.33,18.07", "latitude,longitude where attack arcs on the world map end")
 	fs.Parse(args)
 
@@ -77,7 +79,23 @@ func serve(args []string) error {
 		notify.Start(ctx)
 	}
 
-	det := &alert.Detector{Events: st, Alerts: alerts, Notify: notify, Log: log}
+	agents := &alert.AgentWatch{SilentAfter: *agentSilent}
+	if err := seedAgents(ctx, st, alerts, agents); err != nil {
+		log.Error("read past socd-agent status", "err", err)
+	}
+	det := &alert.Detector{Events: st, Alerts: alerts, Notify: notify, Agents: agents, Log: log}
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-t.C:
+				det.CheckAgents(ctx, now)
+			}
+		}
+	}()
 	loadRules := func() {
 		rs, err := loadRulesDir(*rulesDir)
 		if err != nil {
@@ -316,6 +334,17 @@ func tlsConfig(certFile, keyFile, clientCA string) (*tls.Config, error) {
 		cfg.ClientAuth = tls.RequireAndVerifyClientCert
 	}
 	return cfg, nil
+}
+
+// seedAgents tells the agent watch about the agents heard from in the last
+// day, so a socd restart does not forget them.
+func seedAgents(ctx context.Context, st *store.Store, alerts *alert.Store, w *alert.AgentWatch) error {
+	evs, err := st.Search(ctx, store.Query{App: "socd-agent", Since: time.Now().Add(-24 * time.Hour), Limit: 100000})
+	if err != nil {
+		return err
+	}
+	slices.Reverse(evs) // oldest first
+	return w.Seed(ctx, evs, alerts)
 }
 
 // maintain logs stats, prunes old days and closes idle day handles.

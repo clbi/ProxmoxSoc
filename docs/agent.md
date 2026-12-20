@@ -55,7 +55,7 @@ Windows (PowerShell som administratör):
 socd search -since 10m -host <datorns namn>
 ```
 
-Agenten skickar `started version=… os=… sources=…` när den startar och `heartbeat …` var femte minut, så datorn syns aldrig som tyst på översikten så länge agenten kör.
+Agenten skickar `started version=… os=… sources=…` när den startar, `heartbeat …` var femte minut och `stopped reason=…` när den stoppas. socd larmar när en agent stoppas eller tystnar, se [Om agenten stängs av](#om-agenten-stängs-av).
 
 | | Program | Konfiguration och certifikat | Läge | Agentens egen logg |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ Prova en konfiguration i förgrunden med `socd-agent run -config agent.conf -v`,
 | Kanal | Händelse-id |
 |---|---|
 | Security | 1102 (loggen rensad), 4624/4625 (inloggning lyckad/misslyckad), 4648, 4740 (konto låst), 4688 (ny process, om granskning är påslagen), 4697 (tjänst installerad), 4698/4699/4702 (schemalagd uppgift), 4719 (granskningspolicy ändrad), 4720–4726 och 4738 (användarkonton), 4732/4733/4756 (gruppmedlemskap) |
-| System | 104 (loggen rensad), 7045 (tjänst installerad), 1074, 6005, 6006 (avstängning och omstart) |
+| System | 104 (loggen rensad), 7045 (tjänst installerad), 7034 (tjänst kraschade), 7040 (starttyp ändrad), 1074, 6005, 6006 (avstängning och omstart) |
 | Windows Defender | 1006, 1116–1119 (skadlig kod), 5001, 5007, 5010, 5012 (skyddet avstängt eller ändrat) |
 | PowerShell | 4104 (script block logging) |
 | Schemaläggaren | 106, 140, 141 |
@@ -148,6 +148,22 @@ threshold:
 ```
 
 Sigmas Windows-regler (`product: windows`) kan socd ännu inte köra direkt; skriv egna regler som ovan tills vidare.
+
+## Om agenten stängs av
+
+Det går inte att hindra någon med root eller administratörsrätt från att stänga av agenten. Däremot märks det i socd:
+
+| Händelse | Larm | Allvarlighet |
+|---|---|---|
+| Agenten stoppas (`systemctl stop`, `Stop-Service`, `uninstall`) | `socd-agent-stopped`: "socd-agent stoppades på <dator>" | high |
+| Agenten stoppas på macOS | samma | medium, eftersom macOS inte låter agenten skilja en avstängning av datorn från `launchctl bootout` |
+| Datorn stängs av eller startas om (Linux, Windows) | inget | |
+| Inget livstecken på 15 minuter, utan att agenten sagt att den stoppas | `socd-agent-silent`: "socd-agent på <dator> har tystnat" | high |
+
+- Tystnadslarmet kommer en gång per tystnad. Det kommer även när en dator tappar nätet, och när en bärbar dator somnar utan att stänga av. Ändra gränsen med `socd serve -agent-silent-after 30m`, eller stäng av det med `0`.
+- Larmen kvitteras och stängs på larmsidan som andra larm. De är inbyggda i socd och syns därför inte under **Regler**.
+- Tjänsten startas om automatiskt om processen dödas eller kraschar (systemd `Restart=always`, launchd `KeepAlive`, Windows återstartsregler). Det ger inget larm, men syns som en ny `started`-rad.
+- På Windows skickas också händelserna 7034 (tjänst kraschade) och 7040 (starttyp ändrad, till exempel inaktiverad) från System-loggen.
 
 ## Om socd inte nås
 

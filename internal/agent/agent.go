@@ -21,6 +21,10 @@ type Agent struct {
 	Sources []Source
 	// Sender overrides how records are sent (tests). Its State is set by Run.
 	Sender *Sender
+
+	// StopReason says why the agent is stopping, e.g. "shutdown" when the
+	// machine is shutting down. socd raises an alert for any other reason.
+	StopReason func() string
 }
 
 // Run ships logs until ctx is done.
@@ -111,6 +115,17 @@ func (a *Agent) Run(ctx context.Context) error {
 	snd.Run(ctx, records)
 	stopSources()
 	wg.Wait()
+	reason := "stop"
+	if a.StopReason != nil {
+		if r := a.StopReason(); r != "" {
+			reason = r
+		}
+	}
+	// Tell socd, so a stopped agent is not mistaken for a lost one, and so
+	// someone stopping it is noticed.
+	if !snd.Final(status("stopped reason="+reason), 5*time.Second) {
+		a.Log.Warn("kunde inte meddela socd att agenten stoppas")
+	}
 	if err := st.Save(); err != nil {
 		a.Log.Warn("kan inte spara läget", "err", err)
 	}
