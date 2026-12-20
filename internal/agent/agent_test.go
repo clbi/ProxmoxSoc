@@ -331,7 +331,7 @@ func TestAgentToSocd(t *testing.T) {
 
 	src := &fakeSource{name: "fake", gotCur: make(chan string, 1), records: []Record{
 		{App: "sshd", ProcID: "1", Message: "Failed password for root from 203.0.113.9", Facility: FacilityAuthPriv, Severity: SevWarning, Source: "fake", Cursor: "c1"},
-		{App: "Microsoft-Windows-Security-Auditing", MsgID: "4625", Message: "EventID=4625 IpAddress=203.0.113.9", Source: "fake", Cursor: "c2"},
+		{App: "Microsoft-Windows-Security-Auditing", MsgID: "4625", Message: "EventID=4625 IpAddress=203.0.113.9", Facility: FacilityAuthPriv, Severity: SevWarning, Source: "fake", Cursor: "c2"},
 	}}
 	a := &Agent{Config: cfg, Version: "test", Log: quiet, Sources: []Source{src}}
 	actx, stop := context.WithCancel(ctx)

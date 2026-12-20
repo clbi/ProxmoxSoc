@@ -56,16 +56,6 @@ func (a *Agent) Run(ctx context.Context) error {
 	a.Log.Info("socd-agent startar", "version", a.Version, "server", c.Server, "värd", snd.Host, "källor", strings.Join(names, ", "))
 
 	records := make(chan Record, 1000)
-	var wg sync.WaitGroup
-	srcCtx, stopSources := context.WithCancel(ctx)
-	for _, s := range sources {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			RunSource(srcCtx, s, records, st, a.Log)
-		}()
-	}
-
 	status := func(what string) Record {
 		return Record{
 			Time:     time.Now(),
@@ -75,7 +65,16 @@ func (a *Agent) Run(ctx context.Context) error {
 			Message:  fmt.Sprintf("%s version=%s os=%s/%s sources=%s", what, a.Version, runtime.GOOS, runtime.GOARCH, strings.Join(names, ",")),
 		}
 	}
-	records <- status("started")
+	records <- status("started") // before any source, so it comes first
+	var wg sync.WaitGroup
+	srcCtx, stopSources := context.WithCancel(ctx)
+	for _, s := range sources {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			RunSource(srcCtx, s, records, st, a.Log)
+		}()
+	}
 	if c.Heartbeat > 0 {
 		wg.Add(1)
 		go func() {
