@@ -412,6 +412,6 @@ func (s *Server) worldMapPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, "map", map[string]any{
 		"Map": s.buildMap(attacks, traffic, 15), "Range": rng, "Ranges": mapRanges,
-		"Layer": layer, "Layers": mapLayers,
+		"Layer": layer, "Layers": mapLayers, "Refresh": autoRefresh,
 	})
 }
