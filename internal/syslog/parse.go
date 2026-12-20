@@ -26,6 +26,12 @@ func Parse(raw string, received time.Time) event.Event {
 
 	rest, pri, ok := parsePRI(raw)
 	if !ok {
+		// Some senders (e.g. UniFi gateways) leave out <PRI> but otherwise
+		// send RFC 3164. Parse those; keep anything else as-is.
+		if _, _, isTime := parse3164Time(raw, received); isTime {
+			parse3164(raw, &ev)
+			parseCEF(&ev)
+		}
 		return ev
 	}
 	ev.Facility, ev.Severity = pri/8, pri%8
@@ -36,7 +42,91 @@ func Parse(raw string, received time.Time) event.Event {
 	} else {
 		parse3164(rest, &ev)
 	}
+	parseCEF(&ev)
 	return ev
+}
+
+// parseCEF fills in fields from an ArcSight CEF message
+// ("CEF:Version|Vendor|Product|DeviceVersion|SignatureID|Name|Severity|Extension"),
+// which UniFi and many firewalls send. App becomes the product in lower
+// case with dashes (UniFi: "unifi-network") unless the syslog header named
+// one, MsgID the signature ID, and Severity is mapped from the CEF severity
+// when the header had none. Message keeps the whole CEF text so rules can
+// match on extension fields.
+func parseCEF(ev *event.Event) {
+	if !strings.HasPrefix(ev.Message, "CEF:") {
+		return
+	}
+	h := splitCEFHeader(ev.Message[len("CEF:"):])
+	if len(h) < 7 {
+		return
+	}
+	if ev.App == "" {
+		ev.App = strings.ToLower(strings.Join(strings.Fields(h[2]), "-"))
+	}
+	if ev.MsgID == "" {
+		ev.MsgID = h[4]
+	}
+	if ev.Severity < 0 {
+		ev.Severity = cefSeverity(h[6])
+	}
+}
+
+// splitCEFHeader splits the seven header fields on unescaped '|'. The last
+// element, if any, is the extension.
+func splitCEFHeader(s string) []string {
+	var out []string
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if len(out) == 7 {
+			out = append(out, s[i:])
+			return out
+		}
+		switch {
+		case c == '\\' && i+1 < len(s) && (s[i+1] == '|' || s[i+1] == '\\'):
+			b.WriteByte(s[i+1])
+			i++
+		case c == '|':
+			out = append(out, b.String())
+			b.Reset()
+		default:
+			b.WriteByte(c)
+		}
+	}
+	if len(out) < 7 {
+		out = append(out, b.String())
+	}
+	return out
+}
+
+// cefSeverity maps CEF severity (0-10, or Low/Medium/High/Very-High) to a
+// syslog severity.
+func cefSeverity(s string) int {
+	switch strings.ToLower(s) {
+	case "low":
+		return 6
+	case "medium":
+		return 4
+	case "high":
+		return 3
+	case "very-high":
+		return 2
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return -1
+	}
+	switch {
+	case n <= 3:
+		return 6 // informational
+	case n <= 6:
+		return 4 // warning
+	case n <= 8:
+		return 3 // error
+	default:
+		return 2 // critical
+	}
 }
 
 func parsePRI(s string) (rest string, pri int, ok bool) {
