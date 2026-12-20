@@ -70,20 +70,23 @@ search() { "$work/socd$ext" search -data "$work/data" -since 30m -limit 1000 "$@
 # Fail if the default sources flood socd: more than 1000 entries in the
 # few minutes this test runs is far more than a quiet machine should send.
 check_volume() {
-	n=$(search | wc -l)
+	n=$(wc -l <<<"$out")
 	echo "socd received $n entries"
 	if [ "$n" -ge 1000 ]; then
 		echo "too many entries from the default sources; top apps:"
-		search | awk '{print $4}' | sort | uniq -c | sort -rn | head
+		awk '{print $4}' <<<"$out" | sort | uniq -c | sort -rn | head
 		exit 1
 	fi
 }
 for i in $(seq 1 60); do
-	if search | grep -q -- "$want"; then
+	# Capture first: "grep -q" closing the pipe early would fail the
+	# pipeline under pipefail.
+	out=$(search)
+	if grep -q -- "$want" <<<"$out"; then
 		echo "Found \"$want\" in socd:"
-		search | grep -- "$want\|socd-agent"
-		search | grep -q "started version=e2e" || { echo "agent start message missing"; exit 1; }
+		grep -- "$want\|socd-agent" <<<"$out"
 		check_volume
+		grep -q "started version=e2e" <<<"$out" || { echo "agent start message missing"; exit 1; }
 		exit 0
 	fi
 	sleep 2
