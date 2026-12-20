@@ -182,11 +182,12 @@ func TestEventQueries(t *testing.T) {
 func TestLoadConfig(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "agent.conf")
+	absCert := filepath.Join(t.TempDir(), "client.crt")
 	os.WriteFile(path, []byte(`# test
 server = socd.lan:6514
 server-name = socd
 ca = ca.crt
-cert = /abs/client.crt
+cert = `+absCert+`
 key = client.key
 hostname = Laptop
 heartbeat = 1m
@@ -201,7 +202,7 @@ windows-channel = Microsoft-Windows-Sysmon/Operational
 	if c.Server != "socd.lan:6514" || c.ServerName != "socd" || c.Heartbeat != time.Minute || c.HostName() != "Laptop" {
 		t.Errorf("config = %+v", c)
 	}
-	if c.CA != filepath.Join(dir, "ca.crt") || c.Cert != "/abs/client.crt" || c.Key != filepath.Join(dir, "client.key") {
+	if c.CA != filepath.Join(dir, "ca.crt") || c.Cert != absCert || c.Key != filepath.Join(dir, "client.key") {
 		t.Errorf("paths = %q %q %q", c.CA, c.Cert, c.Key)
 	}
 	if len(c.Channels) != 2 || c.Channels[0].String() != "Security: 4624,4625" || c.Channels[1].Name != "Microsoft-Windows-Sysmon/Operational" {
@@ -422,8 +423,12 @@ func TestSenderReconnects(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("second record lost")
 	}
-	if st.Get("x") != "2" {
-		t.Errorf("cursor = %q", st.Get("x"))
+	// The cursor moves once Write has returned, which can be just after
+	// the server has read the message.
+	for deadline := time.Now().Add(5 * time.Second); st.Get("x") != "2"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("cursor = %q, want 2", st.Get("x"))
+		}
 	}
 }
 
