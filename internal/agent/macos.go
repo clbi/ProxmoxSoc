@@ -111,7 +111,7 @@ func parseMacOSLog(line []byte) (Record, bool) {
 		r.ProcID = strconv.FormatInt(e.ProcessID, 10)
 	}
 	switch app {
-	case "sshd", "sshd-session", "sudo", "su", "login", "authd", "loginwindow", "screensharingd", "opendirectoryd":
+	case "sshd", "sshd-session", "sudo", "su", "login", "authd", "loginwindow", "screensharingd", "sysadminctl", "dseditgroup":
 		r.Facility = FacilityAuthPriv
 	}
 	return r, true

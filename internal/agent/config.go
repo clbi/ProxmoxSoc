@@ -101,9 +101,11 @@ func DefaultConfigFile() string {
 
 // DefaultMacOSPredicate selects security-relevant entries from the unified
 // log: logins, sudo, SSH, screen sharing, Gatekeeper and XProtect, and
-// changes to users and groups. Everything else is far too chatty.
-const DefaultMacOSPredicate = `process IN {"sshd", "sshd-session", "sudo", "su", "login", "screensharingd", "XProtect", "XProtectRemediator"}` +
-	` OR subsystem IN {"com.apple.xprotect", "com.apple.syspolicy.exec", "com.apple.opendirectoryd", "com.apple.loginwindow.logging"}` +
+// changes to users and groups made with sysadminctl and dseditgroup.
+// Everything else is far too chatty.
+// (opendirectoryd is left out: it logs every user lookup, many per second.)
+const DefaultMacOSPredicate = `process IN {"sshd", "sshd-session", "sudo", "su", "login", "screensharingd", "XProtect", "XProtectRemediator", "sysadminctl", "dseditgroup"}` +
+	` OR subsystem IN {"com.apple.xprotect", "com.apple.syspolicy.exec", "com.apple.loginwindow.logging"}` +
 	` OR (process == "authd" AND messageType == error)`
 
 // DefaultChannels are the Windows channels read when none are configured.

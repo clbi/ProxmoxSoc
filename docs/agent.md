@@ -100,7 +100,7 @@ Prova en konfiguration i förgrunden med `socd-agent run -config agent.conf -v`,
 
 ### Vad som skickas som standard
 
-**macOS:** unified log är mycket pratig, så agenten skickar bara inloggningar (`loginwindow`, `login`, `sshd`), `sudo` och `su`, skärmdelning, Gatekeeper (`com.apple.syspolicy.exec`), XProtect, ändringar av användare och grupper (`opendirectoryd`) och fel från `authd`.
+**macOS:** unified log är mycket pratig, så agenten skickar bara inloggningar (`loginwindow`, `login`, `sshd`), `sudo` och `su`, skärmdelning, Gatekeeper (`com.apple.syspolicy.exec`), XProtect, ändringar av användare och grupper med `sysadminctl` och `dseditgroup`, och fel från `authd`. `opendirectoryd` är utelämnad eftersom den loggar varje uppslag av en användare, flera gånger i sekunden.
 
 **Windows:**
 
