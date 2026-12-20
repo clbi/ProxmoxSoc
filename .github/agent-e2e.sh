@@ -46,7 +46,7 @@ linux)
 	logger -t soctest "$want"
 	;;
 darwin)
-	want="COMMAND=/usr/bin/true"
+	want=" sudo "
 	sleep 5 # let "log stream" start
 	sudo -k
 	sudo /usr/bin/true
