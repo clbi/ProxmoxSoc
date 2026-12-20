@@ -224,6 +224,11 @@ func (s *Server) private(h http.HandlerFunc) http.Handler {
 	})
 }
 
+// autoRefresh is how often, in seconds, live pages (the overview and the
+// world map) reload themselves. The UI runs no scripts, so a meta refresh
+// does it.
+const autoRefresh = 10
+
 func (s *Server) render(w http.ResponseWriter, page string, data map[string]any) {
 	if data == nil {
 		data = map[string]any{}
@@ -438,6 +443,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 
 	healthy := len(hosts) - silent
 	s.render(w, "dashboard", map[string]any{
+		"Refresh":    autoRefresh,
 		"Map":        s.buildMap(alertAddrs(recent), traffic, 6),
 		"Total":      sum.Total,
 		"Sources":    rows,

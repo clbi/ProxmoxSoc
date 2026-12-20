@@ -270,7 +270,7 @@ func TestPagesRenderAndEscape(t *testing.T) {
 	e := setup(t)
 	c := e.login(t)
 	checks := map[string][]string{
-		"/":                              {"Översikt", "<rect", "pve", "caddy", "tyst"},
+		"/":                              {"Översikt", "<rect", "pve", "caddy", "tyst", `<meta http-equiv="refresh" content="10">`},
 		"/alerts":                        {"SSH &lt;script&gt;x&lt;/script&gt;", "Kvittera"},
 		"/alerts/1":                      {"203.0.113.7", "Failed password"},
 		"/rules":                         {"ssh-bruteforce", "5 st inom 2m0s"},
@@ -292,6 +292,9 @@ func TestPagesRenderAndEscape(t *testing.T) {
 		if strings.Contains(body, "<script>") {
 			t.Errorf("%s: unescaped script", path)
 		}
+	}
+	if _, body := e.get(t, c, "/alerts"); strings.Contains(body, `http-equiv="refresh"`) {
+		t.Error("/alerts should not reload itself")
 	}
 	if code, _ := e.get(t, c, "/alerts/999"); code != 404 {
 		t.Errorf("missing alert: %d", code)
