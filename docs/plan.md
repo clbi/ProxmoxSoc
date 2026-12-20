@@ -30,7 +30,7 @@ Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösninga
 ```
  Proxmox-värd        VM / LXC (t.ex. Caddy)       UDR
  journald→rsyslog    journald→rsyslog            syslog (SIEM-läge)
- + soc-agent         + soc-agent
+ + socd-agent        + socd-agent
       │                   │                           │
       └─ syslog TCP+TLS (6514), agent HTTPS ─┘   UDP 5514
                           ▼                           │
@@ -59,7 +59,7 @@ Med 1 GB RAM går det inte att köra Elasticsearch/OpenSearch-baserade lösninga
   - **Webb-UI:** enkel sida för sök, larm (kvittera/stäng) och källöversikt.
   - **Självövervakning:** larmar om en källa slutar skicka (tystnad är också ett larm).
 - **Loggskickning:** inbyggd `rsyslog` på varje maskin, inget extra att installera i början.
-- **soc-agent** (senare fas): liten Go-binär för det syslog inte ger, som filintegritet (FIM), paketlista för sårbarhetsmatchning och lyssnande portar.
+- **socd-agent:** liten Go-binär för Linux, macOS och Windows. Skickar journald, macOS unified log och Windows Event Log till socd över samma TLS-väg som rsyslog ([agent.md](agent.md)). Senare: filintegritet (FIM), paketlista för sårbarhetsmatchning och lyssnande portar.
 
 ### Budget
 
@@ -110,7 +110,8 @@ Varje fas ska ge något som fungerar från början till slut.
 - Händelser från API:t: VM/CT skapad, raderad eller migrerad, backupjobb misslyckat, ny användare, token eller ACL-ändring.
 - Inventering hålls uppdaterad automatiskt från API:t.
 
-### Fas 5 – soc-agent
+### Fas 5 – socd-agent
+- Klart: loggskickning från Linux (journald), macOS (unified log) och Windows (Event Log), installation som tjänst på alla tre ([agent.md](agent.md)).
 - FIM på `/etc/pve`, `/etc`, `~/.ssh/authorized_keys`, `/etc/sudoers*` och cron.
 - Paketlista matchas mot sårbarhetsdata (Debian Security Tracker / OSV).
 - Lyssnande portar och nya processer som lyssnar.
@@ -130,7 +131,8 @@ Varje fas ska ge något som fungerar från början till slut.
 
 ```
 cmd/socd/          huvudprogrammet
-cmd/soc-agent/     agenten (fas 5)
+cmd/socd-agent/    agenten för Linux, macOS och Windows
+internal/agent/    agentens källor och skickare
 internal/ingest/   mottagning (TLS, TCP, UDP)
 internal/syslog/   syslog-format och inramning
 internal/parse/    en parser per källa

@@ -50,10 +50,15 @@ issue() {
 	fi
 	openssl ecparam -name prime256v1 -genkey -noout -out "$dir/$kind.key"
 	chmod 600 "$dir/$kind.key"
+	# A real file rather than <(...), which openssl from Git for Windows
+	# cannot open.
+	local ext="$dir/$kind.ext"
+	printf 'subjectAltName=%s\nextendedKeyUsage=%s\nkeyUsage=critical,digitalSignature\n' "$san" "$eku" >"$ext"
 	openssl req -new -key "$dir/$kind.key" -subj "/CN=$name" |
 		openssl x509 -req -CA "$PKI_DIR/ca.crt" -CAkey "$PKI_DIR/ca.key" \
 			-CAcreateserial -days "$DAYS_CERT" -sha256 -out "$dir/$kind.crt" \
-			-extfile <(printf 'subjectAltName=%s\nextendedKeyUsage=%s\nkeyUsage=critical,digitalSignature\n' "$san" "$eku")
+			-extfile "$ext"
+	rm -f "$ext"
 	cp "$PKI_DIR/ca.crt" "$dir/ca.crt"
 	echo "Certifikat skapat i $dir/"
 }
