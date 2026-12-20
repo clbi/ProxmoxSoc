@@ -132,7 +132,9 @@ UDR kan inte skicka syslog över TLS, så den skickar över UDP till port 5514. 
 
 I UniFi Network: **Settings → Control Plane → Integrations → Activity Logging (Syslog)**. Välj **SIEM Server** och ange socd-containerns IP och port `5514`. Menyn kan heta lite olika beroende på version av UniFi Network.
 
-Kontrollera med `socd search -since 10m -host <UDR:ns namn>`, eller sök utan `-host` och se vilket värdnamn som dyker upp.
+UniFi skickar utan syslog-huvudet `<PRI>` och med meddelandet i CEF-format (`CEF:0|Ubiquiti|UniFi Network|...`). socd tolkar båda: värden blir gatewayens namn, `app` blir `unifi-network`, `msgid` blir CEF-händelsens id och nivån tas från CEF-allvarlighetsgraden. Hela CEF-texten ligger kvar i meddelandet, så regler kan matcha fält som `UNIFIcategory=` eller `src=`.
+
+Kontrollera med `socd search -since 10m -app unifi-network`.
 
 ## 6. Regler och larm
 
