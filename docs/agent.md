@@ -12,7 +12,7 @@ På Linux-servrar som redan skickar med rsyslog (se [deploy.md](deploy.md)) beh�
 
 ## Hämta programmet
 
-Färdiga program finns under **Actions → CI → senaste körningen på main → Artifacts → socd-agent**, och under **Releases** när en version har taggats. Bygg själv med `make agent`, som ger:
+Färdiga program finns under **Releases**, och för varje ändring under **Actions → CI → senaste körningen på main → Artifacts → socd-agent**. En ny release görs under **Actions → CI → Run workflow** med en version som `v0.2.0`, eller genom att pusha en sådan tagg. Bygg själv med `make agent`, som ger:
 
 | Fil | Dator |
 |---|---|
