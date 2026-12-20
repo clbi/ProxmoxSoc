@@ -54,7 +54,7 @@ darwin)
 windows)
 	# The default channels filter event ids; read all of Application too,
 	# and check that re-running install keeps the config and restarts.
-	conf="$(cygpath "$PROGRAMDATA")/socd-agent/agent.conf"
+	conf="$(cygpath "${ProgramData:-C:\\ProgramData}")/socd-agent/agent.conf"
 	{
 		echo "windows-channel = Application"
 		echo "windows-channel = Security: 4624,4625"
@@ -95,6 +95,6 @@ cat "$work/socd.log"
 case $os in
 linux) sudo journalctl -u socd-agent --no-pager | tail -50 ;;
 darwin) sudo tail -50 /var/log/socd-agent.log ;;
-windows) tail -50 "$(cygpath "$PROGRAMDATA")/socd-agent/agent.log" ;;
+windows) tail -50 "$(cygpath "${ProgramData:-C:\\ProgramData}")/socd-agent/agent.log" ;;
 esac
 exit 1
