@@ -12,6 +12,7 @@ socd search -since 1h -app sshd Failed
 
 - [Plan och faser](docs/plan.md)
 - [Driftsättning](docs/deploy.md)
+- [socd-agent](docs/agent.md): skickar loggar från Mac, Windows och Linux (`make agent`)
 - [Regler och larm](docs/rules.md), inklusive import av Sigma-regler
 - Webbgränssnitt: se [deploy.md](docs/deploy.md#7-webbgränssnittet)
 - [Arkitekturbeslut](docs/adr/)
