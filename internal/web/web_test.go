@@ -464,3 +464,13 @@ func TestGroupByHost(t *testing.T) {
 		t.Errorf("desktop = %+v", d)
 	}
 }
+
+func TestDashboardNamesHostlessSource(t *testing.T) {
+	e := setup(t)
+	now := time.Now()
+	e.events.Insert(context.Background(), []event.Event{{Received: now, Timestamp: now, Message: "no syslog header"}})
+	_, body := e.get(t, e.login(t), "/")
+	if !strings.Contains(body, "okänd värd") {
+		t.Error("source without host is not labelled")
+	}
+}
