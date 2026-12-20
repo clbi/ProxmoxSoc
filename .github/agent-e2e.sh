@@ -14,6 +14,8 @@ work=$(mktemp -d)
 go build -o "$work/socd$ext" ./cmd/socd
 go build -ldflags "-X main.version=e2e" -o "$work/socd-agent$ext" ./cmd/socd-agent
 
+# Git Bash would turn openssl's "-subj /CN=…" into a Windows path.
+export MSYS2_ARG_CONV_EXCL="/CN="
 export PKI_DIR="$work/pki"
 bash deploy/pki/socd-pki.sh init
 bash deploy/pki/socd-pki.sh server socd 127.0.0.1
