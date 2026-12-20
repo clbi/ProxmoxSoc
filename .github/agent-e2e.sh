@@ -40,6 +40,7 @@ $sudo "$work/socd-agent$ext" install -server 127.0.0.1:16514 \
 case $os in
 linux)
 	want="socd-e2e-$$"
+	sleep 5 # the first start only reads entries newer than itself
 	logger -t soctest "$want"
 	;;
 darwin)
