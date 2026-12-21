@@ -1,26 +1,26 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1>Larm</h1>
-    <p class="muted">Larm som regelmotorn har skapat. Kvittera det du har tittat på, stäng det som är hanterat.</p>
+    <h1>Alerts</h1>
+    <p class="muted">Alerts raised by the rule engine. Acknowledge what you have looked at, close what has been handled.</p>
   </div>
   {{if and (eq .Status "open") .Alerts}}
   <form method="post" action="/alerts/ack-all" class="inline">
     <input type="hidden" name="upto" value="{{.Newest}}">
-    <button class="primary">Kvittera alla</button>
+    <button class="primary">Acknowledge all</button>
   </form>
   {{end}}
 </div>
 <nav class="tabs">
-  <a href="/alerts?status=open" {{if eq .Status "open"}}aria-current="page"{{end}}>Öppna</a>
-  <a href="/alerts?status=acked" {{if eq .Status "acked"}}aria-current="page"{{end}}>Kvitterade</a>
-  <a href="/alerts?status=closed" {{if eq .Status "closed"}}aria-current="page"{{end}}>Stängda</a>
-  <a href="/alerts?status=all" {{if eq .Status "all"}}aria-current="page"{{end}}>Alla</a>
+  <a href="/alerts?status=open" {{if eq .Status "open"}}aria-current="page"{{end}}>Open</a>
+  <a href="/alerts?status=acked" {{if eq .Status "acked"}}aria-current="page"{{end}}>Acknowledged</a>
+  <a href="/alerts?status=closed" {{if eq .Status "closed"}}aria-current="page"{{end}}>Closed</a>
+  <a href="/alerts?status=all" {{if eq .Status "all"}}aria-current="page"{{end}}>All</a>
 </nav>
 {{if .Alerts}}
 <div class="card table-card">
 <table>
-  <thead><tr><th>Nivå</th><th>Larm</th><th>Regel</th><th class="num">Antal</th><th>Status</th><th>Tid</th><th></th></tr></thead>
+  <thead><tr><th>Severity</th><th>Alert</th><th>Rule</th><th class="num">Count</th><th>Status</th><th>Time</th><th></th></tr></thead>
   <tbody>
   {{range .Alerts}}
   <tr class="row-{{sevclass .Severity}}">
@@ -34,7 +34,7 @@
       {{if eq .Status "open"}}
       <form method="post" action="/alerts/{{.ID}}/status" class="inline">
         <input type="hidden" name="status" value="acked"><input type="hidden" name="back" value="list">
-        <button class="sm">Kvittera</button>
+        <button class="sm">Acknowledge</button>
       </form>
       {{end}}
     </td>
@@ -43,5 +43,5 @@
   </tbody>
 </table>
 </div>
-{{else}}<div class="card empty"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>Inga larm här.</div>{{end}}
+{{else}}<div class="card empty"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>No alerts here.</div>{{end}}
 {{end}}

@@ -2,46 +2,46 @@
 <div class="page-head">
   <div>
     <h1>Cloudflare</h1>
-    <p class="muted">Med en API-token kan larmsidan skicka föreslagna regler till Cloudflare: blockera eller utmana en adress i hela kontot, eller blockera en avsökt sökväg i en zon.</p>
+    <p class="muted">With an API token, the alert page can push suggested rules to Cloudflare: block or challenge an address across the whole account, or block a probed path in a zone.</p>
   </div>
 </div>
-{{if eq .Saved "ok"}}<p class="cf-done">Sparat. Cloudflare godtog token, och knapparna på larmsidan är påslagna.</p>{{end}}
-{{if eq .Saved "removed"}}<p class="cf-done">Token är borttagen. Inga regler kan skickas förrän du lägger in en ny.</p>{{end}}
+{{if eq .Saved "ok"}}<p class="cf-done">Saved. Cloudflare accepted the token, and the buttons on the alert page are enabled.</p>{{end}}
+{{if eq .Saved "removed"}}<p class="cf-done">The token has been removed. No rules can be pushed until you add a new one.</p>{{end}}
 {{with .Error}}<p class="error">{{.}}</p>{{end}}
 <div class="grid-two">
   <section class="card">
-    <div class="card-head"><h2>Anslutning</h2>{{if .Enabled}}<span class="status-tag st-on">ansluten</span>{{else}}<span class="muted">inte ansluten</span>{{end}}</div>
+    <div class="card-head"><h2>Connection</h2>{{if .Enabled}}<span class="status-tag st-on">connected</span>{{else}}<span class="muted">not connected</span>{{end}}</div>
     <form method="post" action="/settings/cloudflare" class="settings-form" autocomplete="off">
-      <label for="cf-account">Konto-id</label>
+      <label for="cf-account">Account ID</label>
       <input id="cf-account" name="account_id" required pattern="[0-9a-fA-F]{32}" maxlength="32" spellcheck="false"
-        value="{{if .FormAccount}}{{.FormAccount}}{{else}}{{.Account}}{{end}}" placeholder="32 tecken, syns i adressfältet på dash.cloudflare.com">
+        value="{{if .FormAccount}}{{.FormAccount}}{{else}}{{.Account}}{{end}}" placeholder="32 characters, shown in the address bar on dash.cloudflare.com">
       <label for="cf-token">API-token</label>
       <input id="cf-token" name="token" type="password" maxlength="200" spellcheck="false" autocomplete="new-password"
-        {{if not .Enabled}}required{{end}} placeholder="{{if .Enabled}}sparad ({{.Hint}}), lämna tomt för att behålla{{else}}klistra in token{{end}}">
-      <div class="actions"><button class="primary" name="action" value="save">Testa och spara</button></div>
+        {{if not .Enabled}}required{{end}} placeholder="{{if .Enabled}}saved ({{.Hint}}), leave empty to keep it{{else}}paste the token{{end}}">
+      <div class="actions"><button class="primary" name="action" value="save">Test and save</button></div>
     </form>
     {{if .Enabled}}
     <form method="post" action="/settings/cloudflare" class="inline cf-remove">
       <input type="hidden" name="action" value="remove">
-      <button class="ghost">Ta bort token</button>
+      <button class="ghost">Remove token</button>
     </form>
     {{end}}
   </section>
   <section class="card">
-    <div class="card-head"><h2>Skapa en token</h2></div>
+    <div class="card-head"><h2>Create a token</h2></div>
     <ol class="steps">
-      <li>Öppna <b>My Profile → API Tokens → Create Token</b> i Cloudflare och välj <b>Custom token</b>.</li>
-      <li>Behörigheter:
+      <li>Open <b>My Profile → API Tokens → Create Token</b> in Cloudflare and choose <b>Custom token</b>.</li>
+      <li>Permissions:
         <ul>
           <li>Account · Account Firewall Access Rules · Edit</li>
           <li>Zone · Zone WAF · Edit</li>
           <li>Zone · Zone · Read</li>
         </ul>
       </li>
-      <li>Account Resources: ditt konto. Zone Resources: alla zoner.</li>
-      <li>Klistra in token här. socd testar den mot Cloudflare innan den sparas.</li>
+      <li>Account Resources: your account. Zone Resources: all zones.</li>
+      <li>Paste the token here. socd tests it against Cloudflare before saving it.</li>
     </ol>
-    <p class="muted small">Token sparas i <code>{{.File}}</code>, som bara socd kan läsa, och visas aldrig igen här.</p>
+    <p class="muted small">The token is stored in <code>{{.File}}</code>, which only socd can read, and is never shown here again.</p>
   </section>
 </div>
 {{end}}

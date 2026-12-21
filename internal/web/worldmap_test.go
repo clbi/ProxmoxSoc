@@ -43,8 +43,8 @@ func TestWorldMap(t *testing.T) {
 		t.Fatalf("map: %d", code)
 	}
 	for _, want := range []string{
-		`class="dot att`, `class="dot trf`, `class="arc d0 hot"`, `class="cty att`, "Beijing, Kina",
-		"🇨🇳", "Singapore", "1 adresser utan plats", `aria-current="true">1 timme`,
+		`class="dot att`, `class="dot trf`, `class="arc d0 hot"`, `class="cty att`, "Beijing, China",
+		"🇨🇳", "Singapore", "1 address without a location", `aria-current="true">1 hour`,
 		`<meta http-equiv="refresh" content="10">`,
 	} {
 		if !strings.Contains(body, want) {
@@ -60,7 +60,7 @@ func TestWorldMap(t *testing.T) {
 		t.Error("attacks layer shows traffic")
 	}
 	_, body = e.get(t, c, "/")
-	if !strings.Contains(body, `class="worldmap"`) || !strings.Contains(body, "Öppna kartan") {
+	if !strings.Contains(body, `class="worldmap"`) || !strings.Contains(body, "Open the map") {
 		t.Error("dashboard lacks the map")
 	}
 }
@@ -69,7 +69,7 @@ func TestWorldMapWithoutGeo(t *testing.T) {
 	e := setup(t)
 	c := e.login(t)
 	code, body := e.get(t, c, "/map")
-	if code != 200 || !strings.Contains(body, "Ingen GeoIP-databas") {
+	if code != 200 || !strings.Contains(body, "No GeoIP database") {
 		t.Errorf("map without geo: %d", code)
 	}
 }

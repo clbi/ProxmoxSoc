@@ -148,7 +148,7 @@ func RemovePasskey(file, name string) error {
 			return writePasskeys(file, f)
 		}
 	}
-	return fmt.Errorf("ingen passkey heter %q", name)
+	return fmt.Errorf("no passkey is named %q", name)
 }
 
 // ceremony is a registration or login in progress, between begin and
@@ -272,11 +272,11 @@ func validName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	switch {
 	case name == "":
-		return "", errors.New("Ge nyckeln ett namn.")
+		return "", errors.New("Give the key a name.")
 	case utf8.RuneCountInString(name) > maxPasskeyName:
-		return "", fmt.Errorf("Namnet får vara högst %d tecken.", maxPasskeyName)
+		return "", fmt.Errorf("The name can be at most %d characters.", maxPasskeyName)
 	case strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }):
-		return "", errors.New("Namnet innehåller otillåtna tecken.")
+		return "", errors.New("The name contains characters that are not allowed.")
 	}
 	return name, nil
 }
@@ -286,7 +286,7 @@ func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
 	p := s.passkeys
 	var req struct{ Name string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxBody)).Decode(&req); err != nil {
-		jsonError(w, http.StatusBadRequest, "Felaktig begäran.")
+		jsonError(w, http.StatusBadRequest, "Bad request.")
 		return
 	}
 	name, err := validName(req.Name)
@@ -305,12 +305,12 @@ func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
 	p.mu.Unlock()
 	if err != nil {
 		s.cfg.Log.Error("passkeys", "err", err)
-		jsonError(w, http.StatusInternalServerError, "Kunde inte läsa nyckelfilen.")
+		jsonError(w, http.StatusInternalServerError, "Could not read the key file.")
 		return
 	}
 	for _, k := range f.Keys {
 		if k.Name == name {
-			jsonError(w, http.StatusConflict, "Det finns redan en nyckel med det namnet.")
+			jsonError(w, http.StatusConflict, "There is already a key with that name.")
 			return
 		}
 	}
@@ -324,7 +324,7 @@ func (s *Server) registerBegin(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		s.cfg.Log.Error("passkeys: begin registration", "err", err)
-		jsonError(w, http.StatusInternalServerError, "Kunde inte starta registreringen.")
+		jsonError(w, http.StatusInternalServerError, "Could not start the registration.")
 		return
 	}
 	setCeremonyCookie(w, p.start(&ceremony{register: true, name: name, session: *session}, s.cfg.now()))
@@ -337,12 +337,12 @@ func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
 	c := p.take(r, true, s.cfg.now())
 	clearCeremonyCookie(w)
 	if c == nil {
-		jsonError(w, http.StatusBadRequest, "Registreringen tog för lång tid. Försök igen.")
+		jsonError(w, http.StatusBadRequest, "The registration took too long. Try again.")
 		return
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBody(io.LimitReader(r.Body, maxBody))
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Felaktigt svar från nyckeln.")
+		jsonError(w, http.StatusBadRequest, "Invalid response from the key.")
 		return
 	}
 
@@ -356,16 +356,16 @@ func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
 	cred, err := p.wa.CreateCredential(f, c.session, parsed)
 	if err != nil {
 		s.cfg.Log.Warn("passkeys: registration rejected", "err", err)
-		jsonError(w, http.StatusBadRequest, "Nyckeln kunde inte verifieras.")
+		jsonError(w, http.StatusBadRequest, "The key could not be verified.")
 		return
 	}
 	if f.find(cred.ID) >= 0 {
-		jsonError(w, http.StatusConflict, "Nyckeln är redan registrerad.")
+		jsonError(w, http.StatusConflict, "The key is already registered.")
 		return
 	}
 	for _, k := range f.Keys {
 		if k.Name == c.name {
-			jsonError(w, http.StatusConflict, "Det finns redan en nyckel med det namnet.")
+			jsonError(w, http.StatusConflict, "There is already a key with that name.")
 			return
 		}
 	}
@@ -385,7 +385,7 @@ func (s *Server) loginBegin(w http.ResponseWriter, r *http.Request) {
 	assertion, session, err := p.wa.BeginDiscoverableLogin(webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
 		s.cfg.Log.Error("passkeys: begin login", "err", err)
-		jsonError(w, http.StatusInternalServerError, "Kunde inte starta inloggningen.")
+		jsonError(w, http.StatusInternalServerError, "Could not start the sign-in.")
 		return
 	}
 	setCeremonyCookie(w, p.start(&ceremony{session: *session}, s.cfg.now()))
@@ -400,16 +400,16 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 	c := p.take(r, false, now)
 	clearCeremonyCookie(w)
 	if c == nil {
-		jsonError(w, http.StatusBadRequest, "Inloggningen tog för lång tid. Försök igen.")
+		jsonError(w, http.StatusBadRequest, "The sign-in took too long. Try again.")
 		return
 	}
 	if !s.auth.lockedUntil(ip, now).IsZero() {
-		jsonError(w, http.StatusTooManyRequests, "För många misslyckade försök. Vänta några minuter.")
+		jsonError(w, http.StatusTooManyRequests, "Too many failed attempts. Wait a few minutes.")
 		return
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBody(io.LimitReader(r.Body, maxBody))
 	if err != nil {
-		jsonError(w, http.StatusBadRequest, "Felaktigt svar från nyckeln.")
+		jsonError(w, http.StatusBadRequest, "Invalid response from the key.")
 		return
 	}
 
@@ -421,9 +421,9 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 		s.auditLogin(ip, false, "passkey", name)
 		locked := s.auth.failed(ip, now)
 		time.Sleep(time.Second)
-		msg := "Nyckeln godtogs inte."
+		msg := "The key was not accepted."
 		if now.Before(locked) {
-			msg = "För många misslyckade försök. Vänta några minuter."
+			msg = "Too many failed attempts. Wait a few minutes."
 		}
 		jsonError(w, http.StatusUnauthorized, msg)
 		return
@@ -491,7 +491,7 @@ func (s *Server) passkeyRemove(w http.ResponseWriter, r *http.Request) {
 	n := p.count()
 	if n <= 1 && s.cfg.DisablePasswordLogin {
 		p.mu.Unlock()
-		http.Error(w, "Lösenordsinloggning är avstängd, så den sista nyckeln kan inte tas bort här. Använd socd web-passkey remove på servern.", http.StatusConflict)
+		http.Error(w, "Password sign-in is turned off, so the last key cannot be removed here. Use socd web-passkey remove on the server.", http.StatusConflict)
 		return
 	}
 	err := RemovePasskey(p.file, name)
