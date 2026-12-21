@@ -270,7 +270,7 @@ func TestPagesRenderAndEscape(t *testing.T) {
 	e := setup(t)
 	c := e.login(t)
 	checks := map[string][]string{
-		"/":                              {"Overview", "<rect", "pve", "caddy", "silent", `<meta http-equiv="refresh" content="10">`},
+		"/":                              {"Overview", "<rect", "pve", "caddy", "silent", `<meta http-equiv="refresh" content="10">`, `data-refresh="10"`, "/static/refresh.js"},
 		"/alerts":                        {"SSH &lt;script&gt;x&lt;/script&gt;", "Acknowledge"},
 		"/alerts/1":                      {"203.0.113.7", "Failed password"},
 		"/rules":                         {"ssh-bruteforce", "5 within 2m0s"},

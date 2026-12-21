@@ -45,7 +45,7 @@ func TestWorldMap(t *testing.T) {
 	for _, want := range []string{
 		`class="dot att`, `class="dot trf`, `class="arc d0 hot"`, `class="cty att`, "Beijing, China",
 		"🇨🇳", "Singapore", "1 address without a location", `aria-current="true">1 hour`,
-		`<meta http-equiv="refresh" content="10">`,
+		`<meta http-equiv="refresh" content="10">`, `data-refresh="10"`, "/static/refresh.js",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("map page lacks %q", want)

@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-{{with .Refresh}}<meta http-equiv="refresh" content="{{.}}">{{end}}
+{{with .Refresh}}<noscript><meta http-equiv="refresh" content="{{.}}"></noscript>
+<script src="/static/refresh.js" defer></script>{{end}}
 <title>socd</title>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="icon" href="/static/logo.svg" type="image/svg+xml">
 </head>
-<body class="page-{{.Page}}">
+<body class="page-{{.Page}}"{{with .Refresh}} data-refresh="{{.}}"{{end}}>
 {{if eq .Page "login"}}
 {{template "content" .}}
 {{else}}
