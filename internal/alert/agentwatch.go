@@ -79,7 +79,7 @@ func (w *AgentWatch) Observe(ev event.Event) *rules.Alert {
 	}
 	return &rules.Alert{
 		RuleID:   RuleAgentStopped,
-		Title:    "socd-agent stoppades på " + ev.Host,
+		Title:    "socd-agent stopped on " + ev.Host,
 		Severity: sev,
 		Time:     t,
 		Group:    "host=" + ev.Host,
@@ -111,7 +111,7 @@ func (w *AgentWatch) Check(now time.Time) []rules.Alert {
 		st.alerted = true
 		out = append(out, rules.Alert{
 			RuleID:   RuleAgentSilent,
-			Title:    "socd-agent på " + h + " har tystnat",
+			Title:    "socd-agent on " + h + " has gone silent",
 			Severity: rules.High,
 			Time:     now,
 			Group:    "host=" + h,
@@ -121,7 +121,7 @@ func (w *AgentWatch) Check(now time.Time) []rules.Alert {
 				"silent_for": now.Sub(st.last).Round(time.Minute).String(),
 			},
 			Count:   1,
-			Samples: []string{"senast hörd " + st.last.Local().Format("2006-01-02 15:04:05")},
+			Samples: []string{"last heard " + st.last.Local().Format("2006-01-02 15:04:05")},
 		})
 	}
 	return out

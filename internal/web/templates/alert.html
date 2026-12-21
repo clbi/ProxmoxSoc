@@ -1,6 +1,6 @@
 {{define "content"}}
 {{with .Alert}}
-<a class="back" href="/alerts">← Larm</a>
+<a class="back" href="/alerts">← Alerts</a>
 <div class="hero card hero-{{sevclass .Severity}}">
   <div class="hero-main">
     <span class="pill {{sevclass .Severity}}"><i></i>{{.Severity}}</span>
@@ -11,28 +11,28 @@
     {{range $s := (list "open" "acked" "closed")}}{{if ne $s $.Alert.Status}}
     <form method="post" action="/alerts/{{$.Alert.ID}}/status" class="inline">
       <input type="hidden" name="status" value="{{$s}}">
-      <button {{if eq $s "acked"}}class="primary"{{end}}>{{if eq $s "open"}}Öppna igen{{else if eq $s "acked"}}Kvittera{{else}}Stäng{{end}}</button>
+      <button {{if eq $s "acked"}}class="primary"{{end}}>{{if eq $s "open"}}Reopen{{else if eq $s "acked"}}Acknowledge{{else}}Close{{end}}</button>
     </form>
     {{end}}{{end}}
   </div>
 </div>
 <div class="stats">
-  <div class="card stat"><span class="kpi-label">Regel</span><a href="/rules/{{.RuleID}}">{{.RuleID}}</a></div>
-  <div class="card stat"><span class="kpi-label">Antal händelser</span><b>{{.Count}}</b></div>
+  <div class="card stat"><span class="kpi-label">Rule</span><a href="/rules/{{.RuleID}}">{{.RuleID}}</a></div>
+  <div class="card stat"><span class="kpi-label">Event count</span><b>{{.Count}}</b></div>
   <div class="card stat"><span class="kpi-label">Status</span><span class="status-tag st-{{.Status}}">{{.Status}}</span></div>
-  {{if .Group}}<div class="card stat"><span class="kpi-label">Grupp</span><code>{{.Group}}</code></div>{{end}}
+  {{if .Group}}<div class="card stat"><span class="kpi-label">Group</span><code>{{.Group}}</code></div>{{end}}
 </div>
 {{end}}
 
 <div class="grid-two">
   <section class="card">
-    <div class="card-head"><h2>Fält</h2></div>
+    <div class="card-head"><h2>Fields</h2></div>
     <table class="kv">
       {{range .Fields}}<tr><th>{{.Key}}</th><td><code>{{.Value}}</code></td></tr>{{end}}
     </table>
   </section>
   <section class="card">
-    <div class="card-head"><h2>Exempel på träffar</h2></div>
+    <div class="card-head"><h2>Sample matches</h2></div>
     <pre class="log">{{range .Alert.Samples}}{{.}}
 {{end}}</pre>
   </section>
@@ -40,10 +40,10 @@
 
 {{with .CF}}{{if or .Suggestions .Pushed}}
 <section class="card cf" id="cloudflare">
-  <div class="card-head"><h2>Cloudflare</h2>{{if not .Enabled}}<span class="muted">inte konfigurerat</span>{{end}}</div>
+  <div class="card-head"><h2>Cloudflare</h2>{{if not .Enabled}}<span class="muted">not configured</span>{{end}}</div>
   {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
   {{if .Done}}<p class="cf-done">{{.Done}}</p>{{end}}
-  {{if not .Enabled}}<p class="muted">Lägg in en API-token under <a href="/settings/cloudflare">Cloudflare</a> för att kunna skicka regler.</p>{{end}}
+  {{if not .Enabled}}<p class="muted">Add an API token under <a href="/settings/cloudflare">Cloudflare</a> to push rules.</p>{{end}}
   {{if .Suggestions}}
   <ul class="cf-list">
     {{range .Suggestions}}
@@ -56,12 +56,12 @@
       </div>
       {{if .Active}}
       <form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare/{{.Active.ID}}/remove" class="inline">
-        <span class="status-tag st-on">aktiv</span> <button>Ta bort</button>
+        <span class="status-tag st-on">active</span> <button>Remove</button>
       </form>
       {{else}}
       <form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare" class="inline">
         <input type="hidden" name="key" value="{{.Key}}">
-        <button class="primary"{{if or .Unsafe (not $.CF.Enabled)}} disabled{{end}}>Skicka till Cloudflare</button>
+        <button class="primary"{{if or .Unsafe (not $.CF.Enabled)}} disabled{{end}}>Push to Cloudflare</button>
       </form>
       {{end}}
     </li>
@@ -70,7 +70,7 @@
   {{end}}
   {{if .Pushed}}
   <table class="kv cf-history">
-    {{range .Pushed}}<tr><th>{{ts .Created}}</th><td>{{.Title}} <code>{{.RuleID}}</code>{{if not .Removed.IsZero}} <span class="muted">borttagen {{ts .Removed}}</span>{{end}}</td></tr>{{end}}
+    {{range .Pushed}}<tr><th>{{ts .Created}}</th><td>{{.Title}} <code>{{.RuleID}}</code>{{if not .Removed.IsZero}} <span class="muted">removed {{ts .Removed}}</span>{{end}}</td></tr>{{end}}
   </table>
   {{end}}
 </section>
@@ -78,9 +78,9 @@
 
 {{if .Around}}
 <section class="card table-card">
-  <div class="card-head"><h2>Händelser från samma värd runt larmet</h2></div>
+  <div class="card-head"><h2>Events from the same host around the alert</h2></div>
   <table class="events">
-    <thead><tr><th>Tid</th><th>App</th><th>Meddelande</th></tr></thead>
+    <thead><tr><th>Time</th><th>App</th><th>Message</th></tr></thead>
     <tbody>
     {{range .Around}}<tr><td class="nowrap muted">{{ts .Timestamp}}</td><td><span class="chip">{{.App}}</span></td><td><code>{{.Message}}</code></td></tr>{{end}}
     </tbody>

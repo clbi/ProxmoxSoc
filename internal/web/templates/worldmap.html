@@ -1,6 +1,6 @@
 {{define "worldmap"}}
 <div class="worldmap-wrap">
-  <svg class="worldmap" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="Världskarta över källadresser">
+  <svg class="worldmap" viewBox="0 0 {{.W}} {{.H}}" role="img" aria-label="World map of source addresses">
     <defs>
       <radialGradient id="glow-att"><stop offset="0" stop-color="#ff4d6d" stop-opacity=".9"/><stop offset="1" stop-color="#ff4d6d" stop-opacity="0"/></radialGradient>
       <radialGradient id="glow-trf"><stop offset="0" stop-color="#22d3ee" stop-opacity=".8"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
@@ -12,13 +12,13 @@
     <g class="dots">{{range .Dots}}<g class="dot {{if .Attack}}att{{else}}trf{{end}} d{{.Delay}}">
       <circle class="halo" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}"/>
       <circle class="core" cx="{{.X}}" cy="{{.Y}}" r="{{.R}}"><title>{{.Title}}</title></circle></g>{{end}}</g>
-    <g class="home"><circle class="ring1" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="ring2" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="center" cx="{{.HomeX}}" cy="{{.HomeY}}" r="3"><title>Hem</title></circle></g>
+    <g class="home"><circle class="ring1" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="ring2" cx="{{.HomeX}}" cy="{{.HomeY}}" r="4"/><circle class="center" cx="{{.HomeX}}" cy="{{.HomeY}}" r="3"><title>Home</title></circle></g>
   </svg>
   <div class="map-legend">
-    <span><i class="lg-att"></i>Attacker (larm)</span>
-    <span><i class="lg-trf"></i>Trafik (loggrader)</span>
-    <span><i class="lg-home"></i>Hem</span>
+    <span><i class="lg-att"></i>Attacks (alerts)</span>
+    <span><i class="lg-trf"></i>Traffic (log lines)</span>
+    <span><i class="lg-home"></i>Home</span>
   </div>
-  {{if not .HasGeo}}<div class="map-empty"><strong>Ingen GeoIP-databas.</strong> Lägg en mmdb-fil (DB-IP Lite eller GeoLite2) i <code>/var/lib/socd/geoip.mmdb</code>, se docs/deploy.md.{{if .GeoErr}}<br><span class="muted small">{{.GeoErr}}</span>{{end}}</div>{{end}}
+  {{if not .HasGeo}}<div class="map-empty"><strong>No GeoIP database.</strong> Put an mmdb file (DB-IP Lite or GeoLite2) at <code>/var/lib/socd/geoip.mmdb</code>, see docs/deploy.md.{{if .GeoErr}}<br><span class="muted small">{{.GeoErr}}</span>{{end}}</div>{{end}}
 </div>
 {{end}}

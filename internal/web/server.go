@@ -157,18 +157,24 @@ var funcs = template.FuncMap{
 		d := time.Since(t).Round(time.Minute)
 		switch {
 		case d < time.Minute:
-			return "nyss"
+			return "just now"
 		case d < time.Hour:
-			return fmt.Sprintf("%d min sedan", int(d.Minutes()))
+			return fmt.Sprintf("%d min ago", int(d.Minutes()))
 		case d < 48*time.Hour:
-			return fmt.Sprintf("%d h sedan", int(d.Hours()))
+			return fmt.Sprintf("%d h ago", int(d.Hours()))
 		}
-		return fmt.Sprintf("%d d sedan", int(d.Hours()/24))
+		return fmt.Sprintf("%d d ago", int(d.Hours()/24))
 	},
 	"sevclass": func(s rules.Severity) string { return "sev-" + s.String() },
 	"upper":    strings.ToUpper,
 	"list":     func(xs ...string) []string { return xs },
-	"dur":      func(d rules.Duration) string { return time.Duration(d).String() },
+	"plural": func(n int, one, many string) string {
+		if n == 1 {
+			return one
+		}
+		return many
+	},
+	"dur": func(d rules.Duration) string { return time.Duration(d).String() },
 }
 
 func (s *Server) parseTemplates() error {
@@ -195,7 +201,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Cache-Control", "no-store")
 	if r.Method == http.MethodPost && !sameOrigin(r) {
-		http.Error(w, "fel ursprung", http.StatusForbidden)
+		http.Error(w, "wrong origin", http.StatusForbidden)
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -242,7 +248,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data map[string]any)
 
 func (s *Server) fail(w http.ResponseWriter, err error) {
 	s.cfg.Log.Error("web", "err", err)
-	http.Error(w, "internt fel", http.StatusInternalServerError)
+	http.Error(w, "internal error", http.StatusInternalServerError)
 }
 
 // clientIP returns the client's address. Behind a trusted proxy it is the
@@ -301,7 +307,7 @@ func (s *Server) loginData(errMsg string) map[string]any {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !s.passwordLogin() {
 		w.WriteHeader(http.StatusForbidden)
-		s.render(w, "login", s.loginData("Inloggning med lösenord är avstängd. Använd en passkey."))
+		s.render(w, "login", s.loginData("Password sign-in is turned off. Use a passkey."))
 		return
 	}
 	now := s.cfg.now()
@@ -309,9 +315,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	ok, locked := s.auth.check(r.PostFormValue("password"), ip, now)
 	s.auditLogin(ip, ok, "password", "")
 	if !ok {
-		msg := "Fel lösenord."
+		msg := "Wrong password."
 		if now.Before(locked) {
-			msg = "För många misslyckade försök. Vänta några minuter."
+			msg = "Too many failed attempts. Wait a few minutes."
 		}
 		time.Sleep(time.Second)
 		w.WriteHeader(http.StatusUnauthorized)
@@ -604,11 +610,11 @@ type ruleRow struct {
 func kind(r *rules.Rule) string {
 	switch {
 	case r.Threshold != nil:
-		return fmt.Sprintf("%d st inom %s", r.Threshold.Count, time.Duration(r.Threshold.Window))
+		return fmt.Sprintf("%d within %s", r.Threshold.Count, time.Duration(r.Threshold.Window))
 	case r.FirstSeen != nil:
-		return "första gången"
+		return "first seen"
 	}
-	return "varje träff"
+	return "every match"
 }
 
 func (s *Server) ruleRows(ctx context.Context) ([]ruleRow, error) {
@@ -659,7 +665,7 @@ var testWindows = []struct {
 	Key   string
 	Label string
 	D     time.Duration
-}{{"24h", "senaste dygnet", 24 * time.Hour}, {"72h", "senaste 3 dygnen", 72 * time.Hour}, {"168h", "senaste veckan", 7 * 24 * time.Hour}}
+}{{"24h", "last 24 hours", 24 * time.Hour}, {"72h", "last 3 days", 72 * time.Hour}, {"168h", "last week", 7 * 24 * time.Hour}}
 
 // maxReplay bounds how many events a test in the browser replays, so a
 // click cannot exhaust the container's memory.

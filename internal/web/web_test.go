@@ -270,11 +270,11 @@ func TestPagesRenderAndEscape(t *testing.T) {
 	e := setup(t)
 	c := e.login(t)
 	checks := map[string][]string{
-		"/":                              {"Översikt", "<rect", "pve", "caddy", "tyst", `<meta http-equiv="refresh" content="10">`},
-		"/alerts":                        {"SSH &lt;script&gt;x&lt;/script&gt;", "Kvittera"},
+		"/":                              {"Overview", "<rect", "pve", "caddy", "silent", `<meta http-equiv="refresh" content="10">`},
+		"/alerts":                        {"SSH &lt;script&gt;x&lt;/script&gt;", "Acknowledge"},
 		"/alerts/1":                      {"203.0.113.7", "Failed password"},
-		"/rules":                         {"ssh-bruteforce", "5 st inom 2m0s"},
-		"/rules/ssh-bruteforce?test=24h": {"1 larm", "7 händelser"},
+		"/rules":                         {"ssh-bruteforce", "5 within 2m0s"},
+		"/rules/ssh-bruteforce?test=24h": {"1 alert<", "7 events"},
 		"/search?q=hello":                {"&lt;b&gt;hello&lt;/b&gt;"},
 		"/search?q=%22unbalanced":        {"class=\"error\""},
 	}
@@ -346,7 +346,7 @@ func TestAlertAckAll(t *testing.T) {
 	ctx := context.Background()
 
 	_, body := e.get(t, c, "/alerts")
-	if !strings.Contains(body, "Kvittera alla") {
+	if !strings.Contains(body, "Acknowledge all") {
 		t.Fatal("open list has no ack-all button")
 	}
 	open, _ := e.alerts.List(ctx, alert.Query{Status: alert.StatusOpen})
@@ -378,7 +378,7 @@ func TestAlertAckAll(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("bad upto: %d", resp.StatusCode)
 	}
-	if _, body := e.get(t, c, "/alerts?status=acked"); strings.Contains(body, "Kvittera alla") {
+	if _, body := e.get(t, c, "/alerts?status=acked"); strings.Contains(body, "Acknowledge all") {
 		t.Error("ack-all button on acked tab")
 	}
 }
@@ -405,7 +405,7 @@ func TestAlertStatusAndMute(t *testing.T) {
 	if _, ok := m["ssh-bruteforce"]; !ok {
 		t.Error("not muted")
 	}
-	if _, body := e.get(t, c, "/rules"); !strings.Contains(body, "tystad") {
+	if _, body := e.get(t, c, "/rules"); !strings.Contains(body, "muted") {
 		t.Error("rules page does not show mute")
 	}
 	resp = e.post(t, c, "/rules/ssh-bruteforce/mute", url.Values{"hours": {"0"}})
@@ -470,7 +470,7 @@ func TestDashboardNamesHostlessSource(t *testing.T) {
 	now := time.Now()
 	e.events.Insert(context.Background(), []event.Event{{Received: now, Timestamp: now, Message: "no syslog header"}})
 	_, body := e.get(t, e.login(t), "/")
-	if !strings.Contains(body, "okänd värd") {
+	if !strings.Contains(body, "unknown host") {
 		t.Error("source without host is not labelled")
 	}
 }

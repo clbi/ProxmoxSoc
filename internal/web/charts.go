@@ -60,7 +60,7 @@ func areaChart(buckets []store.Bucket, w, h int) area {
 			cmd = "M"
 		}
 		fmt.Fprintf(&line, "%s%.1f %.1f ", cmd, x, y)
-		a.Points = append(a.Points, point{x, y, fmt.Sprintf("%s · %d händelser", b.Start.Local().Format("15:04"), b.Count)})
+		a.Points = append(a.Points, point{x, y, fmt.Sprintf("%s · %d events", b.Start.Local().Format("15:04"), b.Count)})
 		if i%4 == 0 || i == len(buckets)-1 {
 			a.Labels = append(a.Labels, axisLabel{int(x), b.Start.Local().Format("15:04")})
 		}

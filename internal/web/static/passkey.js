@@ -41,16 +41,16 @@
     try {
       data = await res.json();
     } catch (_) {}
-    if (!res.ok) throw new Error(data.error || "Något gick fel (" + res.status + ").");
+    if (!res.ok) throw new Error(data.error || "Something went wrong (" + res.status + ").");
     return data;
   }
 
   // The browser's own message when the user cancels or the key is unknown
   // is not useful; say what to do instead.
   function friendly(err) {
-    if (err && err.name === "NotAllowedError") return "Avbrutet, eller så godtogs inte nyckeln. Försök igen.";
-    if (err && err.name === "InvalidStateError") return "Den här nyckeln är redan registrerad.";
-    if (err && err.name === "SecurityError") return "Webbläsaren nekade. Passkeys kräver socd:s värdnamn och ett giltigt certifikat.";
+    if (err && err.name === "NotAllowedError") return "Cancelled, or the key was not accepted. Try again.";
+    if (err && err.name === "InvalidStateError") return "This key is already registered.";
+    if (err && err.name === "SecurityError") return "The browser refused. Passkeys need socd's hostname and a valid certificate.";
     return (err && err.message) || String(err);
   }
 

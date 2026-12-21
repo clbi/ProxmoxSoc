@@ -3,22 +3,22 @@
   <div class="glow g1"></div><div class="glow g2"></div>
   <section class="login card">
     <img src="/static/logo.svg" alt="" width="56" height="56">
-    <h1>Välkommen till socd</h1>
-    <p class="muted">Säkerhetsövervakning för din Proxmox-miljö</p>
+    <h1>Welcome to socd</h1>
+    <p class="muted">Security monitoring for your Proxmox environment</p>
     {{with .Error}}<p class="alert-box">{{.}}</p>{{end}}
     <p class="alert-box" id="passkey-error" hidden></p>
     {{if .Passkeys}}
     <button type="button" class="primary passkey-btn" id="passkey-login" hidden>
       <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M15 8l3 3M17.5 5.5l2 2"/></svg>
-      Logga in med passkey</button>
-    <p class="muted small" id="passkey-unsupported" hidden>Webbläsaren kan inte använda passkeys här.</p>
+      Sign in with a passkey</button>
+    <p class="muted small" id="passkey-unsupported" hidden>This browser cannot use passkeys here.</p>
     {{end}}
     {{if .PasswordLogin}}
-    {{if .Passkeys}}<div class="or"><span>eller</span></div>{{end}}
+    {{if .Passkeys}}<div class="or"><span>or</span></div>{{end}}
     <form method="post" action="/login">
-      <label for="pw">Lösenord</label>
+      <label for="pw">Password</label>
       <input id="pw" type="password" name="password" autocomplete="current-password" {{if not .Passkeys}}autofocus{{end}} required>
-      <button class="{{if .Passkeys}}ghost{{else}}primary{{end}}">Logga in med lösenord</button>
+      <button class="{{if .Passkeys}}ghost{{else}}primary{{end}}">Sign in with password</button>
     </form>
     {{end}}
   </section>

@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1>Världskarta</h1>
-    <p class="muted">Var attacker och trafik kommer ifrån · senaste {{.Range.Label}}</p>
+    <h1>World map</h1>
+    <p class="muted">Where attacks and traffic come from · last {{.Range.Label}}</p>
   </div>
   <div class="map-controls">
     <div class="seg">{{range .Layers}}<a href="/map?range={{$.Range.Key}}&layer={{.Key}}" {{if eq .Key $.Layer}}aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>
@@ -12,32 +12,32 @@
 
 {{with .Map}}
 <section class="kpis">
-  <div class="card kpi kpi-alerts"><div class="kpi-top"><span class="kpi-label">Larm med känd källa</span></div>
-    <div class="kpi-num">{{.Attacks}}</div><div class="kpi-sub muted">{{.AttackSrcs}} adresser</div></div>
-  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Loggrader med publik adress</span></div>
-    <div class="kpi-num">{{.Traffic}}</div><div class="kpi-sub muted">{{.TrafficSrc}} adresser</div></div>
-  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Länder</span></div>
-    <div class="kpi-num">{{.CountryN}}</div><div class="kpi-sub muted">{{if .Unlocated}}{{.Unlocated}} adresser utan plats{{else}}alla adresser placerade{{end}}</div></div>
+  <div class="card kpi kpi-alerts"><div class="kpi-top"><span class="kpi-label">Alerts with a known source</span></div>
+    <div class="kpi-num">{{.Attacks}}</div><div class="kpi-sub muted">{{.AttackSrcs}} {{plural .AttackSrcs "address" "addresses"}}</div></div>
+  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Log lines with a public address</span></div>
+    <div class="kpi-num">{{.Traffic}}</div><div class="kpi-sub muted">{{.TrafficSrc}} {{plural .TrafficSrc "address" "addresses"}}</div></div>
+  <div class="card kpi"><div class="kpi-top"><span class="kpi-label">Countries</span></div>
+    <div class="kpi-num">{{.CountryN}}</div><div class="kpi-sub muted">{{if .Unlocated}}{{.Unlocated}} {{plural .Unlocated "address" "addresses"}} without a location{{else}}all addresses located{{end}}</div></div>
 </section>
 
 <section class="card map-card map-full">
     {{template "worldmap" .}}
-    <p class="muted small attribution">Karta: Natural Earth. {{if .HasGeo}}<a href="https://db-ip.com">IP Geolocation by DB-IP</a> eller MaxMind GeoLite2{{if not .GeoBuilt.IsZero}}, databas från {{.GeoBuilt.Format "2006-01-02"}}{{end}}.{{end}}</p>
+    <p class="muted small attribution">Map: Natural Earth. {{if .HasGeo}}<a href="https://db-ip.com">IP Geolocation by DB-IP</a> or MaxMind GeoLite2{{if not .GeoBuilt.IsZero}}; database from {{.GeoBuilt.Format "2006-01-02"}}{{end}}.{{end}}</p>
 </section>
 
 <section class="card">
-    <div class="card-head"><h2>Mest aktiva länder</h2><span class="muted small">larm · loggrader</span></div>
+    <div class="card-head"><h2>Most active countries</h2><span class="muted small">alerts · log lines</span></div>
     {{if .Top}}
     <ul class="toplist countrylist cols">
       {{range .Top}}
       <li class="{{.Kind}}">
         <span><span class="flag">{{.Flag}}</span> {{.Name}}</span>
-        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} larm</b> · {{end}}{{.Traffic}} rader</span>
+        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} {{plural .Attacks "alert" "alerts"}}</b> · {{end}}{{.Traffic}} {{plural .Traffic "line" "lines"}}</span>
         <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
       </li>
       {{end}}
     </ul>
-    {{else}}<div class="empty">Inga publika adresser i perioden.</div>{{end}}
+    {{else}}<div class="empty">No public addresses in this period.</div>{{end}}
 </section>
 {{end}}
 {{end}}
