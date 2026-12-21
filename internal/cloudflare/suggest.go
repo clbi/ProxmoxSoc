@@ -74,15 +74,15 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 		}
 		unsafe := ""
 		if op.IsValid() && op == addr {
-			unsafe = "Det är adressen du själv surfar från."
+			unsafe = "This is the address you are browsing from."
 		}
 		out = append(out,
 			Suggestion{Key: "ip-block", Kind: KindAccessRule, Mode: "block", Target: target, Value: addr.String(),
-				Title: "Blockera " + addr.String(), Unsafe: unsafe,
-				Detail: "IP Access rule i hela kontot: alla zoner blockerar adressen."},
+				Title: "Block " + addr.String(), Unsafe: unsafe,
+				Detail: "IP Access rule for the whole account: every zone blocks the address."},
 			Suggestion{Key: "ip-challenge", Kind: KindAccessRule, Mode: "managed_challenge", Target: target, Value: addr.String(),
-				Title: "Utmana " + addr.String(), Unsafe: unsafe,
-				Detail: "IP Access rule i hela kontot: besökaren måste klara Cloudflares utmaning. Mildare än blockering."},
+				Title: "Challenge " + addr.String(), Unsafe: unsafe,
+				Detail: "IP Access rule for the whole account: the visitor must pass a Cloudflare challenge. Milder than blocking."},
 		)
 		bits := 24
 		if addr.Is6() {
@@ -91,18 +91,18 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 		pfx := netip.PrefixFrom(addr, bits).Masked()
 		rangeUnsafe := unsafe
 		if rangeUnsafe == "" && op.IsValid() && pfx.Contains(op) {
-			rangeUnsafe = "Din egen adress ligger i nätet."
+			rangeUnsafe = "Your own address is in this network."
 		}
 		out = append(out, Suggestion{Key: "range-block", Kind: KindAccessRule, Mode: "block", Target: "ip_range", Value: pfx.String(),
-			Title: "Blockera nätet " + pfx.String(), Unsafe: rangeUnsafe,
-			Detail: "IP Access rule i hela kontot för hela nätet. Träffar fler än angriparen; använd när attacken kommer från flera grannadresser."})
+			Title: "Block the network " + pfx.String(), Unsafe: rangeUnsafe,
+			Detail: "IP Access rule for the whole account covering the whole network. Hits more than the attacker; use it when the attack comes from several neighbouring addresses."})
 	}
 
 	if host, prefix, ok := probedPath(fields); ok {
 		out = append(out, Suggestion{Key: "path-block", Kind: KindCustomRule, Host: host, Action: "block",
 			Expression: fmt.Sprintf(`starts_with(lower(http.request.uri.path), %s)`, quote(strings.ToLower(prefix))),
-			Title:      "Blockera " + prefix + " i zonen",
-			Detail:     "WAF custom rule i zonen för " + host + ": alla anrop vars sökväg börjar med " + prefix + " blockeras, oavsett avsändare. Gratisplanen har plats för 5 sådana regler."})
+			Title:      "Block " + prefix + " in the zone",
+			Detail:     "WAF custom rule in the zone for " + host + ": every request whose path starts with " + prefix + " is blocked, whoever sends it. The free plan has room for 5 such rules."})
 	}
 	return out
 }

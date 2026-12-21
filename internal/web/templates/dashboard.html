@@ -1,36 +1,36 @@
 {{define "content"}}
 <div class="page-head">
   <div>
-    <h1>Översikt</h1>
-    <p class="muted">Senaste 24 timmarna · {{.Hosts}} källor · {{.RuleCount}} aktiva regler</p>
+    <h1>Overview</h1>
+    <p class="muted">Last 24 hours · {{.Hosts}} sources · {{.RuleCount}} active rules</p>
   </div>
-  <a class="btn" href="/alerts">Alla larm →</a>
+  <a class="btn" href="/alerts">All alerts →</a>
 </div>
 
 <section class="kpis">
   <a class="card kpi kpi-alerts" href="/alerts">
-    <div class="kpi-top"><span class="kpi-label">Öppna larm</span>
+    <div class="kpi-top"><span class="kpi-label">Open alerts</span>
       <svg class="kpi-icon" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
     <div class="kpi-num">{{.OpenTotal}}</div>
     <div class="sevbar">{{range .Open}}<span class="pill {{sevclass .Severity}}"><i></i>{{.Count}} {{.Severity}}</span>{{end}}</div>
   </a>
   <div class="card kpi">
-    <div class="kpi-top"><span class="kpi-label">Händelser</span>
+    <div class="kpi-top"><span class="kpi-label">Events</span>
       <svg class="kpi-icon" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
     <div class="kpi-num">{{.Total}}</div>
     <svg class="spark" viewBox="0 0 {{.Spark.W}} {{.Spark.H}}" preserveAspectRatio="none"><path d="{{.Spark.Line}}"/></svg>
   </div>
   <div class="card kpi">
-    <div class="kpi-top"><span class="kpi-label">Larm senaste dygnet</span>
+    <div class="kpi-top"><span class="kpi-label">Alerts in the last 24 h</span>
       <svg class="kpi-icon" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg></div>
     <div class="kpi-num">{{.Alerts24h}}</div>
-    <div class="kpi-sub muted">{{.RuleCount}} regler bevakar</div>
+    <div class="kpi-sub muted">{{.RuleCount}} rules watching</div>
   </div>
   <div class="card kpi kpi-ring">
     <div>
-      <div class="kpi-top"><span class="kpi-label">Rapporterande källor</span></div>
+      <div class="kpi-top"><span class="kpi-label">Reporting sources</span></div>
       <div class="kpi-num">{{.Healthy}}<span class="of">/{{.Hosts}}</span></div>
-      <div class="kpi-sub {{if .Silent}}warn{{else}}ok{{end}}">{{if .Silent}}{{.Silent}} tysta{{else}}alla rapporterar{{end}}</div>
+      <div class="kpi-sub {{if .Silent}}warn{{else}}ok{{end}}">{{if .Silent}}{{.Silent}} silent{{else}}all reporting{{end}}</div>
     </div>
     <svg class="ring {{if .Ring.Warn}}warn{{end}}" viewBox="0 0 80 80">
       <circle class="track" cx="40" cy="40" r="34"/>
@@ -42,30 +42,30 @@
 
 <section class="grid-main">
   <div class="card map-card">
-    <div class="card-head"><h2>Världskarta</h2><a class="small" href="/map">Öppna kartan →</a></div>
+    <div class="card-head"><h2>World map</h2><a class="small" href="/map">Open the map →</a></div>
     {{template "worldmap" .Map}}
   </div>
   <div class="card">
-    <div class="card-head"><h2>Mest aktiva länder</h2><span class="muted small">24 h</span></div>
+    <div class="card-head"><h2>Most active countries</h2><span class="muted small">24 h</span></div>
     {{if .Map.Top}}
     <ul class="toplist countrylist">
       {{range .Map.Top}}
       <li class="{{.Kind}}">
         <span><span class="flag">{{.Flag}}</span> {{.Name}}</span>
-        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} larm</b> · {{end}}{{.Traffic}} rader</span>
+        <span class="muted small">{{if .Attacks}}<b class="att-n">{{.Attacks}} {{plural .Attacks "alert" "alerts"}}</b> · {{end}}{{.Traffic}} {{plural .Traffic "line" "lines"}}</span>
         <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
       </li>
       {{end}}
     </ul>
-    {{else}}<div class="empty">Inga publika adresser senaste dygnet.</div>{{end}}
+    {{else}}<div class="empty">No public addresses in the last 24 hours.</div>{{end}}
   </div>
 </section>
 
 <section class="grid-main">
   <div class="card chart-card">
-    <div class="card-head"><h2>Händelser per timme</h2><span class="muted small">topp {{.Area.Max}}/h</span></div>
+    <div class="card-head"><h2>Events per hour</h2><span class="muted small">peak {{.Area.Max}}/h</span></div>
     {{with .Area}}
-    <svg class="area" viewBox="0 0 {{.W}} {{.H}}" preserveAspectRatio="none" role="img" aria-label="Händelser per timme">
+    <svg class="area" viewBox="0 0 {{.W}} {{.H}}" preserveAspectRatio="none" role="img" aria-label="Events per hour">
       <defs>
         <linearGradient id="fillg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22d3ee" stop-opacity=".45"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></linearGradient>
         <linearGradient id="lineg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
@@ -80,13 +80,13 @@
   </div>
 
   <div class="card">
-    <div class="card-head"><h2>Larm per nivå</h2><span class="muted small">24 h</span></div>
+    <div class="card-head"><h2>Alerts by severity</h2><span class="muted small">24 h</span></div>
     <div class="donut-wrap">
       <svg class="donut" viewBox="0 0 140 140">
         <circle class="track" cx="70" cy="70" r="54"/>
         {{range .Donut.Segs}}{{if .Dash}}<circle class="seg {{.Class}}" cx="70" cy="70" r="54" stroke-dasharray="{{.Dash}}" stroke-dashoffset="{{.Offset}}" transform="rotate(-90 70 70)"><title>{{.Label}}: {{.Value}}</title></circle>{{end}}{{end}}
         <text class="big" x="70" y="72" text-anchor="middle">{{.Donut.Total}}</text>
-        <text class="lbl" x="70" y="90" text-anchor="middle">larm</text>
+        <text class="lbl" x="70" y="90" text-anchor="middle">alerts</text>
       </svg>
       <ul class="legend">
         {{range .Donut.Segs}}<li><i class="{{.Class}}"></i><span>{{.Label}}</span><b>{{.Value}}</b></li>{{end}}
@@ -97,7 +97,7 @@
 
 <section class="grid-three">
   <div class="card span-2">
-    <div class="card-head"><h2>Senaste öppna larm</h2><a class="small" href="/alerts">Visa alla</a></div>
+    <div class="card-head"><h2>Latest open alerts</h2><a class="small" href="/alerts">Show all</a></div>
     {{if .Latest}}
     <ul class="feed">
       {{range .Latest}}
@@ -109,44 +109,44 @@
       </li>
       {{end}}
     </ul>
-    {{else}}<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>Inga öppna larm. Allt lugnt.</div>{{end}}
+    {{else}}<div class="empty"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>No open alerts. All quiet.</div>{{end}}
   </div>
 
   <div class="card">
-    <div class="card-head"><h2>Mest aktiva källadresser</h2><span class="muted small">i larm, 24 h</span></div>
+    <div class="card-head"><h2>Most active source addresses</h2><span class="muted small">in alerts, 24 h</span></div>
     {{if .TopSources}}
     <ul class="toplist">
       {{range .TopSources}}
       <li>
         <a href="/search?q=%22{{.Addr}}%22&since=24h0m0s">{{if .Flag}}<span class="flag" title="{{.Country}}">{{.Flag}}</span> {{end}}<code>{{.Addr}}</code></a>
-        <span class="muted small">{{.Alerts}} larm · {{.Rules}} regler</span>
+        <span class="muted small">{{.Alerts}} {{plural .Alerts "alert" "alerts"}} · {{.Rules}} {{plural .Rules "rule" "rules"}}</span>
         <svg class="hbar" viewBox="0 0 200 6" preserveAspectRatio="none"><rect class="bg" width="200" height="6" rx="3"/><rect class="fg" width="{{.Width}}" height="6" rx="3"/></svg>
       </li>
       {{end}}
     </ul>
-    {{else}}<div class="empty">Inga adresser i larm.</div>{{end}}
+    {{else}}<div class="empty">No addresses in alerts.</div>{{end}}
   </div>
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>Källor</h2><span class="muted small">värd · appar · händelser senaste dygnet</span></div>
+  <div class="card-head"><h2>Sources</h2><span class="muted small">host · apps · events in the last 24 hours</span></div>
   {{if .Sources}}
   <div class="hosts">
     {{range .Sources}}
     <div class="host {{if .Silent}}silent{{end}}">
       <a class="host-head" href="/search?host={{.Host}}&since=24h0m0s">
         <span class="status"></span>
-        <span class="src-name">{{if .Host}}{{.Host}}{{else}}<i class="muted" title="Händelser som kom in utan värdnamn i syslog-huvudet">okänd värd</i>{{end}}</span>
+        <span class="src-name">{{if .Host}}{{.Host}}{{else}}<i class="muted" title="Events that arrived without a hostname in the syslog header">unknown host</i>{{end}}</span>
         <span class="src-count">{{.Count}}</span>
-        <span class="muted small">{{if .Silent}}tyst · {{end}}{{ago .Last}}</span>
+        <span class="muted small">{{if .Silent}}silent · {{end}}{{ago .Last}}</span>
       </a>
       <div class="host-apps">
-        {{range .Apps}}<a class="app-chip {{if .Silent}}silent{{end}}" href="/search?host={{.Host}}&app={{.App}}&since=24h0m0s" title="{{if .Silent}}tyst · {{end}}{{ago .Last}}">{{.App}} <b>{{.Count}}</b></a>{{end}}
-        {{if .MoreApps}}<a class="app-chip more" href="/search?host={{.Host}}&since=24h0m0s">+{{.MoreApps}} till</a>{{end}}
+        {{range .Apps}}<a class="app-chip {{if .Silent}}silent{{end}}" href="/search?host={{.Host}}&app={{.App}}&since=24h0m0s" title="{{if .Silent}}silent · {{end}}{{ago .Last}}">{{.App}} <b>{{.Count}}</b></a>{{end}}
+        {{if .MoreApps}}<a class="app-chip more" href="/search?host={{.Host}}&since=24h0m0s">+{{.MoreApps}} more</a>{{end}}
       </div>
     </div>
     {{end}}
   </div>
-  {{else}}<div class="empty">Inga källor har skickat något det senaste dygnet.</div>{{end}}
+  {{else}}<div class="empty">No sources have sent anything in the last 24 hours.</div>{{end}}
 </section>
 {{end}}

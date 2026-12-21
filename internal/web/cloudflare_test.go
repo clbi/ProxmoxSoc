@@ -63,7 +63,7 @@ func TestCloudflareOff(t *testing.T) {
 	e := setup(t)
 	c := e.login(t)
 	_, body := e.get(t, c, "/alerts/1")
-	if !strings.Contains(body, "Blockera 203.0.113.7") || !strings.Contains(body, "inte konfigurerat") || !strings.Contains(body, " disabled>") {
+	if !strings.Contains(body, "Block 203.0.113.7") || !strings.Contains(body, "not configured") || !strings.Contains(body, " disabled>") {
 		t.Errorf("alert page without Cloudflare:\n%s", body)
 	}
 	resp := e.post(t, c, "/alerts/1/cloudflare", url.Values{"key": {"ip-block"}})
@@ -87,7 +87,7 @@ func TestCloudflarePushAndRemove(t *testing.T) {
 	if len(fp.pushed) != 1 || fp.pushed[0].Value != "203.0.113.7" || fp.pushed[0].Mode != "block" {
 		t.Fatalf("pushed = %+v", fp.pushed)
 	}
-	if !strings.HasPrefix(fp.notes[0], "socd larm #1 (ip-block, ") {
+	if !strings.HasPrefix(fp.notes[0], "socd alert #1 (ip-block, ") {
 		t.Errorf("note = %q", fp.notes[0])
 	}
 	rs, _ := e.alerts.CloudflareRules(ctx, 1)
@@ -169,7 +169,7 @@ func TestCloudflareSettings(t *testing.T) {
 	c := e.login(t)
 	file := filepath.Join(e.dir, "cloudflare")
 
-	if _, body := e.get(t, c, "/settings/cloudflare"); !strings.Contains(body, "inte ansluten") {
+	if _, body := e.get(t, c, "/settings/cloudflare"); !strings.Contains(body, "not connected") {
 		t.Fatalf("settings page:\n%s", body)
 	}
 
@@ -210,7 +210,7 @@ func TestCloudflareSettings(t *testing.T) {
 		t.Errorf("mode = %v", st.Mode())
 	}
 	_, body := e.get(t, c, "/settings/cloudflare")
-	if !strings.Contains(body, "ansluten") || strings.Contains(body, testToken) || !strings.Contains(body, "…WXYZ") {
+	if !strings.Contains(body, `st-on">connected`) || strings.Contains(body, testToken) || !strings.Contains(body, "…WXYZ") {
 		t.Errorf("settings page after save:\n%s", body)
 	}
 	// The alert page can push without a restart.

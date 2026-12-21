@@ -25,14 +25,14 @@ type mapRange struct {
 }
 
 var mapRanges = []mapRange{
-	{"1h", "1 timme", time.Hour},
-	{"24h", "24 timmar", 24 * time.Hour},
-	{"7d", "7 dagar", 7 * 24 * time.Hour},
+	{"1h", "1 hour", time.Hour},
+	{"24h", "24 hours", 24 * time.Hour},
+	{"7d", "7 days", 7 * 24 * time.Hour},
 }
 
 type mapLayer struct{ Key, Label string }
 
-var mapLayers = []mapLayer{{"all", "Allt"}, {"attacks", "Attacker"}, {"traffic", "Trafik"}}
+var mapLayers = []mapLayer{{"all", "All"}, {"attacks", "Attacks"}, {"traffic", "Traffic"}}
 
 type mapDot struct {
 	X, Y      string
@@ -174,10 +174,10 @@ func (s *Server) countryOf(addr string) (string, string) {
 
 func countryName(code string) string {
 	if c, ok := geo.CountryByCode(code); ok {
-		return c.NameSV
+		return c.Name
 	}
 	if code == "" {
-		return "Okänt land"
+		return "Unknown country"
 	}
 	return code
 }
@@ -306,7 +306,7 @@ func (s *Server) buildMap(attacks, traffic addrCounts, topN int) worldMap {
 		if c.Attacks > 0 {
 			c.Kind = "att"
 		}
-		c.Title = fmt.Sprintf("%s · %d larm · %d loggrader", c.Name, c.Attacks, c.Traffic)
+		c.Title = fmt.Sprintf("%s · %d alerts · %d log lines", c.Name, c.Attacks, c.Traffic)
 		if gc, ok := geo.CountryByCode(c.Code); ok && gc.Path != "" {
 			cc := *c
 			cc.Path = gc.Path
@@ -352,14 +352,14 @@ func dotTitle(d *mapDot) string {
 	var b strings.Builder
 	b.WriteString(d.place)
 	if d.Attacks > 0 {
-		fmt.Fprintf(&b, "\n%d larm", d.Attacks)
+		fmt.Fprintf(&b, "\n%d alerts", d.Attacks)
 	}
 	if d.Traffic > 0 {
-		fmt.Fprintf(&b, "\n%d loggrader", d.Traffic)
+		fmt.Fprintf(&b, "\n%d log lines", d.Traffic)
 	}
 	for i, x := range as {
 		if i == 5 {
-			fmt.Fprintf(&b, "\n… och %d till", len(as)-5)
+			fmt.Fprintf(&b, "\n… and %d more", len(as)-5)
 			break
 		}
 		fmt.Fprintf(&b, "\n%s (%d)", x.a, x.n)
