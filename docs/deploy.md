@@ -165,6 +165,22 @@ Säkerhet:
 - Varje inloggningsförsök blir en händelse med `app: socd-web` och meddelandet `login <succeeded|failed> from <ip>`, för passkeys följt av `with passkey "<namn>"`. Nya och borttagna nycklar blir `passkey added "<namn>" from <ip>` och `passkey removed …`.
 - Nås gränssnittet från internet ska lösenordsinloggningen vara avstängd (`-web-password-login=false`), så att bara passkeys fungerar. Öppna aldrig port 8443 direkt.
 
+### Inloggning via en inloggningstjänst (OpenID Connect)
+
+Har ni redan en inloggningstjänst kan socd använda den, så att samma konto och passkey gäller och ett spärrat konto inte kommer in:
+
+```sh
+-oidc-issuer https://id.example.com -oidc-origin https://socd.example.com \
+-oidc-client-id socd -oidc-client-secret-file /etc/socd/oidc-secret -oidc-groups admins
+```
+
+- Tillåt omdirigeringsadressen `https://socd.example.com/oidc/callback` hos tjänsten. Den ska signera med RS256 och skicka med användarens grupper i `groups`.
+- `-oidc-groups` är obligatorisk: bara medlemmar i någon av grupperna släpps in.
+- `-oidc-ca` anger en egen CA för tjänstens certifikat.
+- Utelämna `-web-origin` om socd inte ska ha egna passkeys vid sidan av. Då behövs `-oidc-origin`.
+- Lösenordet finns kvar som reserv när tjänsten är nere. En påbörjad session gäller i högst 12 timmar, även om kontot spärras under tiden. Starta om socd för att avsluta alla sessioner direkt.
+- I loggen syns inloggningen som `login succeeded from <ip> with single sign-on as "<användare>"`.
+
 ### Cloudflare-regler från ett larm
 
 Larmsidan föreslår regler i Cloudflare utifrån larmets fält, och skickar den du klickar på:

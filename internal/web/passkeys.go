@@ -471,7 +471,7 @@ func (p *passkeys) verify(c *ceremony, parsed *protocol.ParsedCredentialAssertio
 
 // passkeysPage lists passkeys and lets the operator add or remove them.
 func (s *Server) passkeysPage(w http.ResponseWriter, r *http.Request) {
-	data := map[string]any{"Enabled": s.passkeys != nil, "PasswordLogin": s.passwordLogin()}
+	data := map[string]any{"Enabled": s.passkeys != nil, "OIDC": s.oidc != nil, "PasswordLogin": s.passwordLogin()}
 	if s.passkeys != nil {
 		list, err := ListPasskeys(s.passkeys.file)
 		if err != nil {

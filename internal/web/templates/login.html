@@ -7,6 +7,7 @@
     <p class="muted">Security monitoring for your Proxmox environment</p>
     {{with .Error}}<p class="alert-box">{{.}}</p>{{end}}
     <p class="alert-box" id="passkey-error" hidden></p>
+    {{if .OIDC}}<a class="btn primary passkey-btn" id="oidc-login" href="/oidc/login">Sign in with your company account</a>{{end}}
     {{if .Passkeys}}
     <button type="button" class="primary passkey-btn" id="passkey-login" hidden>
       <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.2-8.2M15 8l3 3M17.5 5.5l2 2"/></svg>
@@ -14,11 +15,11 @@
     <p class="muted small" id="passkey-unsupported" hidden>This browser cannot use passkeys here.</p>
     {{end}}
     {{if .PasswordLogin}}
-    {{if .Passkeys}}<div class="or"><span>or</span></div>{{end}}
+    {{if or .Passkeys .OIDC}}<div class="or"><span>or</span></div>{{end}}
     <form method="post" action="/login">
       <label for="pw">Password</label>
-      <input id="pw" type="password" name="password" autocomplete="current-password" {{if not .Passkeys}}autofocus{{end}} required>
-      <button class="{{if .Passkeys}}ghost{{else}}primary{{end}}">Sign in with password</button>
+      <input id="pw" type="password" name="password" autocomplete="current-password" {{if not (or .Passkeys .OIDC)}}autofocus{{end}} required>
+      <button class="{{if or .Passkeys .OIDC}}ghost{{else}}primary{{end}}">Sign in with password</button>
     </form>
     {{end}}
   </section>
