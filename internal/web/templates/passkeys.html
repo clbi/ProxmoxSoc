@@ -2,10 +2,13 @@
 <div class="page-head">
   <div>
     <h1>Sign-in</h1>
-    <p class="muted">Passkeys sign you in with Windows Hello, your phone or a security key instead of a password. Register at least two, so that you have a spare.</p>
+    {{if and .OIDC (not .Enabled)}}<p class="muted">You sign in with your company account.</p>
+    {{else}}<p class="muted">Passkeys sign you in with Windows Hello, your phone or a security key instead of a password. Register at least two, so that you have a spare.</p>{{end}}
   </div>
 </div>
-{{if not .Enabled}}
+{{if and .OIDC (not .Enabled)}}
+<div class="card empty">Passkeys are handled by the sign-in service, not by socd. Password sign-in to socd is {{if .PasswordLogin}}on, as a spare for when the sign-in service is down{{else}}off{{end}}.</div>
+{{else if not .Enabled}}
 <div class="card empty">Passkeys are turned off. Start socd with <code>-web-origin https://&lt;hostname&gt;</code> to turn them on. They need a hostname and a certificate that the browser trusts.</div>
 {{else}}
 {{with .Removed}}<p class="ok">The key “{{.}}” has been removed.</p>{{end}}

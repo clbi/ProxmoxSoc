@@ -47,6 +47,12 @@ func serve(args []string) error {
 	webOrigin := fs.String("web-origin", "", "address users browse to, e.g. https://socd.example.com; turns on passkeys (empty: off)")
 	webPasskeys := fs.String("web-passkey-file", "", "where passkeys are stored (default <data>/web-passkeys.json)")
 	webPwLogin := fs.Bool("web-password-login", true, "allow password login; false turns it off while a passkey is registered")
+	oidcIssuer := fs.String("oidc-issuer", "", "OpenID Connect provider for the web interface, e.g. https://id.example.com (empty: off)")
+	oidcOrigin := fs.String("oidc-origin", "", "address users browse to; the provider must allow <origin>/oidc/callback (default: -web-origin)")
+	oidcClient := fs.String("oidc-client-id", "socd", "client id at the OpenID Connect provider")
+	oidcSecret := fs.String("oidc-client-secret-file", "/etc/socd/oidc-secret", "file with the client secret")
+	oidcCA := fs.String("oidc-ca", "", "CA certificate for the provider, besides the system's (PEM file)")
+	oidcGroups := fs.String("oidc-groups", "", "comma-separated groups that may sign in; required with -oidc-issuer")
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
 	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
@@ -183,6 +189,14 @@ func serve(args []string) error {
 			PasswordFile: *webPass, Origin: *webOrigin, PasskeyFile: pkFile,
 			DisablePasswordLogin: !*webPwLogin, TrustedProxies: proxies,
 		}
+		if *oidcIssuer != "" {
+			if *oidcOrigin == "" {
+				*oidcOrigin = *webOrigin
+			}
+			if wc.OIDC, err = oidcConfig(*oidcIssuer, *oidcOrigin, *oidcClient, *oidcSecret, *oidcCA, *oidcGroups); err != nil {
+				return err
+			}
+		}
 		if wc.HomeLat, wc.HomeLon, err = parseLatLon(*mapHome); err != nil {
 			return fmt.Errorf("-map-home: %w", err)
 		}
@@ -246,7 +260,7 @@ func startWeb(ctx context.Context, addr string, wc web.Config, certFile, keyFile
 	if err != nil {
 		return err
 	}
-	log.Info("listening", "transport", "https", "addr", l.Addr(), "passkeys", wc.Origin != "", "password_login", !wc.DisablePasswordLogin)
+	log.Info("listening", "transport", "https", "addr", l.Addr(), "passkeys", wc.Origin != "", "oidc", wc.OIDC != nil, "password_login", !wc.DisablePasswordLogin)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -260,6 +274,38 @@ func startWeb(ctx context.Context, addr string, wc web.Config, certFile, keyFile
 		return nil
 	})
 	return nil
+}
+
+// oidcConfig reads the files behind the -oidc flags.
+func oidcConfig(issuer, origin, clientID, secretFile, caFile, groups string) (*web.OIDC, error) {
+	secret, err := os.ReadFile(secretFile)
+	if err != nil {
+		return nil, fmt.Errorf("-oidc-client-secret-file: %w", err)
+	}
+	o := &web.OIDC{Issuer: issuer, Origin: origin, ClientID: clientID, ClientSecret: strings.TrimSpace(string(secret))}
+	for _, g := range strings.Split(groups, ",") {
+		if g = strings.TrimSpace(g); g != "" {
+			o.Groups = append(o.Groups, g)
+		}
+	}
+	if caFile == "" {
+		return o, nil
+	}
+	pem, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("-oidc-ca: %w", err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("-oidc-ca: no certificates in %s", caFile)
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	o.Client = &http.Client{Timeout: 15 * time.Second, Transport: tr}
+	return o, nil
 }
 
 // parsePrefixes parses a comma-separated list of IPs and CIDRs.

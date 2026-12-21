@@ -1,6 +1,6 @@
 // Package web serves socd's web interface: dashboard, alerts, rules and
 // search. It is meant for the local network only, behind TLS and a
-// password or passkey.
+// password, passkey or OpenID Connect sign-in.
 package web
 
 import (
@@ -48,6 +48,8 @@ type Config struct {
 	// DisablePasswordLogin turns off the password form while at least one
 	// passkey is registered.
 	DisablePasswordLogin bool
+	// OIDC, when set, adds sign-in through an OpenID Connect provider.
+	OIDC *OIDC
 	// TrustedProxies are reverse proxies (such as Caddy) whose
 	// X-Forwarded-For header gives the client's address.
 	TrustedProxies []netip.Prefix
@@ -75,7 +77,8 @@ type Config struct {
 type Server struct {
 	cfg      Config
 	auth     *auth
-	passkeys *passkeys // nil when Origin is unset
+	passkeys *passkeys     // nil when Origin is unset
+	oidc     *oidcProvider // nil when OIDC is unset
 	cf       cfState
 	traffic  trafficCache
 	tpl      map[string]*template.Template
@@ -107,6 +110,11 @@ func New(cfg Config) (*Server, error) {
 			return nil, err
 		}
 	}
+	if cfg.OIDC != nil {
+		if s.oidc, err = newOIDC(*cfg.OIDC); err != nil {
+			return nil, err
+		}
+	}
 	if cfg.CloudflareClient == nil {
 		s.cfg.CloudflareClient = newCloudflareClient
 	}
@@ -121,6 +129,10 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /login", s.loginPage)
 	s.mux.HandleFunc("POST /login", s.login)
 	s.mux.HandleFunc("POST /logout", s.logout)
+	if s.oidc != nil {
+		s.mux.HandleFunc("GET /oidc/login", s.oidcLogin)
+		s.mux.HandleFunc("GET "+oidcCallback, s.oidcFinish)
+	}
 	s.mux.Handle("GET /passkeys", s.private(s.passkeysPage))
 	if s.passkeys != nil {
 		s.mux.HandleFunc("POST /passkeys/login/begin", s.loginBegin)
@@ -301,7 +313,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loginData(errMsg string) map[string]any {
-	return map[string]any{"Error": errMsg, "Passkeys": s.passkeys != nil, "PasswordLogin": s.passwordLogin()}
+	return map[string]any{"Error": errMsg, "Passkeys": s.passkeys != nil, "OIDC": s.oidc != nil, "PasswordLogin": s.passwordLogin()}
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -330,16 +342,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 // auditLogin records a login attempt. The message starts with
 // "login <result> from <ip>" for every method, so rules keep matching.
-func (s *Server) auditLogin(ip string, ok bool, method, key string) {
+// who is the passkey's name or the OpenID Connect user, when known.
+func (s *Server) auditLogin(ip string, ok bool, method, who string) {
 	result := "failed"
 	if ok {
 		result = "succeeded"
 	}
-	s.cfg.Log.Info("web login", "result", result, "remote", ip, "method", method, "passkey", key)
+	s.cfg.Log.Info("web login", "result", result, "remote", ip, "method", method, "who", who)
 	msg := fmt.Sprintf("login %s from %s", result, ip)
 	switch {
-	case method == "passkey" && key != "":
-		msg += fmt.Sprintf(" with passkey %q", key)
+	case method == "oidc" && who != "":
+		msg += fmt.Sprintf(" with single sign-on as %q", who)
+	case method == "oidc":
+		msg += " with single sign-on"
+	case method == "passkey" && who != "":
+		msg += fmt.Sprintf(" with passkey %q", who)
 	case method == "passkey":
 		msg += " with passkey"
 	}
