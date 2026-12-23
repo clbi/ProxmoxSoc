@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -25,6 +26,9 @@ type WAFAPI interface {
 	Map(ctx context.Context, app string) (waf.Map, error)
 	Rules(ctx context.Context, app string) ([]waf.Rule, error)
 	Decide(ctx context.Context, app string, approve bool, actor string, choices []waf.Choice) ([]waf.Outcome, error)
+	Blocks(ctx context.Context) ([]waf.Block, error)
+	Block(ctx context.Context, network netip.Prefix, reason string, expires time.Time) (waf.Block, error)
+	Unblock(ctx context.Context, id string) (waf.Block, error)
 }
 
 func newWAFClient(c waf.Config) WAFAPI { return waf.New(c) }

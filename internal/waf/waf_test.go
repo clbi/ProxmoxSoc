@@ -9,10 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const token = "0123456789abcdef0123456789abcdef"
@@ -153,5 +155,40 @@ func TestErrorsAreExplained(t *testing.T) {
 	}
 	if elsewhere {
 		t.Error("followed a redirect")
+	}
+}
+
+func TestBlocks(t *testing.T) {
+	const block = `{"id":"b_1","network":"203.0.113.7/32","reason":"x","created_at":"2026-01-31T12:00:00Z","created_by":"socd","refused":3}`
+	var sent []string
+	c := New(server(t, func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = append(sent, r.Method+" "+r.URL.Path+" "+string(b))
+		switch r.Method {
+		case http.MethodGet:
+			io.WriteString(w, `{"items":[`+block+`]}`)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, block)
+		case http.MethodDelete:
+			if r.Header.Get("Content-Type") != "application/json" {
+				t.Error("the API refuses changes without a content type")
+			}
+			io.WriteString(w, block)
+		}
+	}))
+	ctx := context.Background()
+	list, err := c.Blocks(ctx)
+	if err != nil || len(list) != 1 || list[0].Address() != "203.0.113.7" || list[0].Refused != 3 || !list[0].ExpiresAt.IsZero() {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if _, err := c.Block(ctx, netip.MustParsePrefix("203.0.113.7/32"), strings.Repeat("å", 400), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(sent[1], "expires_at") || len(sent[1]) > 600 {
+		t.Errorf("sent %s", sent[1])
+	}
+	if b, err := c.Unblock(ctx, "b_1"); err != nil || b.ID != "b_1" || !strings.HasPrefix(sent[2], "DELETE /v1/blocks/b_1 {}") {
+		t.Errorf("%+v %v %q", b, err, sent)
 	}
 }

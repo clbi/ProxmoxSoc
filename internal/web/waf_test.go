@@ -3,8 +3,10 @@ package web
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,6 +29,28 @@ type fakeWAF struct {
 	actor    string
 	decided  []waf.Choice
 	outcomes map[string]string // rule id -> error code
+	blocks   []waf.Block
+}
+
+func (f *fakeWAF) Blocks(context.Context) ([]waf.Block, error) { return f.blocks, f.down }
+
+func (f *fakeWAF) Block(_ context.Context, n netip.Prefix, reason string, expires time.Time) (waf.Block, error) {
+	if f.refuse != nil {
+		return waf.Block{}, f.refuse
+	}
+	b := waf.Block{ID: "b_1", Network: n, Reason: reason, ExpiresAt: expires, CreatedBy: "socd", Refused: 4}
+	f.blocks = append(f.blocks, b)
+	return b, nil
+}
+
+func (f *fakeWAF) Unblock(_ context.Context, id string) (waf.Block, error) {
+	for i, b := range f.blocks {
+		if b.ID == id {
+			f.blocks = append(f.blocks[:i:i], f.blocks[i+1:]...)
+			return b, nil
+		}
+	}
+	return waf.Block{}, &waf.APIError{Status: 404, Code: waf.CodeNotFound}
 }
 
 func (f *fakeWAF) Status(context.Context) (waf.Status, error) {
@@ -291,4 +315,92 @@ func TestWAFDamagedSettingsDoNotStopSocd(t *testing.T) {
 	})
 	_, body := e.get(t, e.login(t), "/waf")
 	contains(t, body, "No WAF is connected")
+}
+
+func TestWAFBlocks(t *testing.T) {
+	f := &fakeWAF{}
+	e := setupWAF(t, f, true)
+	c := e.login(t)
+	send := func(path string, form url.Values) (int, string) {
+		t.Helper()
+		resp := e.post(t, c, path, form)
+		defer resp.Body.Close()
+		if loc := resp.Header.Get("Location"); loc != "" {
+			return resp.StatusCode, loc
+		}
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	// From an alert. The address is the alert's, whatever the form says.
+	_, body := e.get(t, c, "/alerts/1")
+	contains(t, body, `id="waf"`, "Block in the WAF")
+	before := time.Now()
+	_, loc := send("/waf/blocks", url.Values{"alert": {"1"}, "address": {"198.51.100.1"}, "hours": {"24"}})
+	if len(f.blocks) != 1 || f.blocks[0].Address() != "203.0.113.7" || !strings.Contains(f.blocks[0].Reason, "socd alert #1") {
+		t.Fatalf("blocks = %+v", f.blocks)
+	}
+	if left := f.blocks[0].ExpiresAt.Sub(before); left < 23*time.Hour || left > 25*time.Hour {
+		t.Errorf("expires in %v", left)
+	}
+	if msg := e.audit[len(e.audit)-1].Message; !strings.HasPrefix(msg, "waf address blocked: 203.0.113.7/32 for 24 hours") {
+		t.Errorf("audit = %q", msg)
+	}
+	_, body = e.get(t, c, strings.TrimSuffix(loc, "#waf"))
+	contains(t, body, "The address is blocked.", "4 requests refused", "/waf/blocks/b_1/remove")
+	lacks(t, body, "Block in the WAF")
+
+	_, body = e.get(t, c, "/waf/blocks")
+	contains(t, body, "203.0.113.7", "through socd")
+	_, loc = send("/waf/blocks/b_1/remove", url.Values{"alert": {"1"}})
+	if !strings.HasPrefix(loc, "/alerts/1?waf=removed") || len(f.blocks) != 0 {
+		t.Errorf("remove: %s %+v", loc, f.blocks)
+	}
+	if _, loc = send("/waf/blocks/b_1/remove", nil); loc != "/waf/blocks?waf=gone" {
+		t.Errorf("remove twice: %s", loc)
+	}
+
+	// By hand: a network until it is removed.
+	send("/waf/blocks", url.Values{"address": {" 198.51.100.9/24 "}, "reason": {"scans"}, "hours": {"0"}})
+	if len(f.blocks) != 1 || f.blocks[0].Address() != "198.51.100.0/24" || !f.blocks[0].ExpiresAt.IsZero() {
+		t.Fatalf("blocks = %+v", f.blocks)
+	}
+	f.blocks = nil
+	for address, want := range map[string]string{
+		"nonsense": "Write an IP address", "127.0.0.1": "not the address of a visitor", "0.0.0.0/0": "not the address of a visitor",
+	} {
+		code, body := send("/waf/blocks", url.Values{"address": {address}, "hours": {"1"}})
+		if code != http.StatusBadRequest || !strings.Contains(body, want) || f.blocks != nil {
+			t.Errorf("%s: %d %+v", address, code, f.blocks)
+		}
+	}
+	if code, _ := send("/waf/blocks", url.Values{"address": {"198.51.100.1"}, "hours": {"-1"}}); code != http.StatusBadRequest {
+		t.Errorf("negative period: %d", code)
+	}
+
+	f.refuse = &waf.APIError{Status: 409, Code: waf.CodeTrustedProxy}
+	_, loc = send("/waf/blocks", url.Values{"address": {"198.51.100.1"}, "hours": {"1"}})
+	_, body = e.get(t, c, loc)
+	contains(t, body, "proxy in front of the WAF")
+
+	// An alert shows even if the WAF is down.
+	f.down = errors.New("connection refused")
+	code, body := e.get(t, c, "/alerts/1")
+	contains(t, body, "cannot be reached", "Failed password")
+	if code != http.StatusOK {
+		t.Errorf("alert with the WAF down: %d", code)
+	}
+	if code, _ = e.get(t, c, "/waf/blocks"); code != http.StatusBadGateway {
+		t.Errorf("list with the WAF down: %d", code)
+	}
+}
+
+func TestUnsafeBlock(t *testing.T) {
+	for network, want := range map[string]bool{
+		"10.0.0.5/32": true, "10.0.0.0/24": true, "10.0.1.0/24": false, "::1/128": true, "2001:db8::/64": false,
+	} {
+		if got := unsafeBlock(netip.MustParsePrefix(network), "10.0.0.5") != ""; got != want {
+			t.Errorf("%s: %v", network, got)
+		}
+	}
 }

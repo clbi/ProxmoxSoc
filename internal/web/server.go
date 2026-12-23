@@ -164,6 +164,9 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /settings/cloudflare", s.private(s.cloudflareSave))
 	s.mux.Handle("GET /waf", s.private(s.wafPage))
 	s.mux.Handle("POST /waf/decide", s.private(s.wafDecideRules))
+	s.mux.Handle("GET /waf/blocks", s.private(s.wafBlocksPage))
+	s.mux.Handle("POST /waf/blocks", s.private(s.wafBlock))
+	s.mux.Handle("POST /waf/blocks/{bid}/remove", s.private(s.wafUnblock))
 	s.mux.Handle("GET /settings/waf", s.private(s.wafSettings))
 	s.mux.Handle("POST /settings/waf", s.private(s.wafSave))
 	s.mux.Handle("GET /rules", s.private(s.rulesPage))
@@ -198,8 +201,8 @@ var funcs = template.FuncMap{
 	"visible":  visible,
 	"num":      func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) },
 	"list":     func(xs ...string) []string { return xs },
-	"plural": func(n int, one, many string) string {
-		if n == 1 {
+	"plural": func(n any, one, many string) string {
+		if fmt.Sprint(n) == "1" {
 			return one
 		}
 		return many
@@ -208,9 +211,9 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map", "waf", "wafsettings"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map", "waf", "wafblocks", "wafsettings"}
 	for _, p := range pages {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/wafperiod.html", "templates/"+p+".html")
 		if err != nil {
 			return fmt.Errorf("web: template %s: %w", p, err)
 		}
@@ -615,7 +618,7 @@ func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf})
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": s.wafAlertData(r, a)})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {

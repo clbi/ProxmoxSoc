@@ -1,0 +1,39 @@
+{{define "content"}}
+<a class="back" href="/waf">← WAF</a>
+<div class="page-head">
+  <div>
+    <h1>Blocked addresses</h1>
+    <p class="muted">The WAF refuses every request from these addresses, in all apps.</p>
+  </div>
+</div>
+{{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
+{{with .Problem}}<p class="error" role="alert">{{visible .}}</p>{{end}}
+{{if not .Enabled}}
+<div class="card empty"><p>No WAF is connected.</p><a class="btn primary" href="/settings/waf">Connect a WAF</a></div>
+{{else}}
+<section class="card">
+  <div class="card-head"><h2>Block an address</h2></div>
+  <form method="post" action="/waf/blocks" class="waf-block">
+    <input name="address" required maxlength="50" spellcheck="false" autocomplete="off" value="{{.FormAddress}}" placeholder="203.0.113.7 or 203.0.113.0/24" aria-label="Address or network">
+    <input name="reason" maxlength="200" autocomplete="off" value="{{.FormReason}}" placeholder="Reason" aria-label="Reason">
+    {{template "wafperiod"}}
+    <button class="primary">Block</button>
+  </form>
+</section>
+{{if .Blocks}}
+<section class="card table-card">
+  <table>
+    <thead><tr><th>Address</th><th>Reason</th><th>Blocked</th><th>Until</th><th class="num">Refused</th><th></th></tr></thead>
+    <tbody>{{range .Blocks}}<tr>
+      <td><code>{{.Address}}</code></td>
+      <td class="waf-reason">{{visible .Reason}}</td>
+      <td class="nowrap muted">{{ts .CreatedAt}}<div class="small">through {{visible .CreatedBy}}</div></td>
+      <td class="nowrap">{{if .ExpiresAt.IsZero}}it is removed{{else}}{{ts .ExpiresAt}}{{end}}</td>
+      <td class="num">{{.Refused}}</td>
+      <td><form method="post" action="/waf/blocks/{{.ID}}/remove" class="inline"><button class="sm">Remove</button></form></td>
+    </tr>{{end}}</tbody>
+  </table>
+</section>
+{{else if not .Unavailable}}<div class="card empty">No addresses are blocked.</div>{{end}}
+{{end}}
+{{end}}

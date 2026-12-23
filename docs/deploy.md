@@ -218,6 +218,8 @@ Sidan **WAF** visar vad [SelfImprovingWAF](https://github.com/clbi/SelfImproving
 - **In use** och **Turned down:** övriga regler med historik.
 - **Map:** appens endpoints med fält, trafik och regler.
 
+Under **WAF → Blocked addresses** spärrar du en adress eller ett nät i alla appar på en gång, för en viss tid eller tills du tar bort spärren. På ett larm med en adress finns samma sak som en knapp. Även privata adresser går att spärra, till exempel en smittad dator i det egna nätet, men inte adressen du själv surfar från.
+
 Anslut under **WAF → Connection**:
 
 WAF:en måste vara byggd från commit `7c28932` (2026-12-23) eller senare. Äldre versioner avvisar beslut där socd anger vem som är inloggad.
@@ -233,6 +235,7 @@ Bra att veta:
 - Beslutet gäller den version av regeln som visades. Har regeln ändrats sedan dess händer inget, och den nya versionen visas.
 - Sökvägar och fältnamn kommer från appens besökare. Osynliga tecken och tecken som vänder textriktningen visas som `\u{202E}`.
 - Varje beslut blir en händelse med `app: socd-web`: `waf rule approve: …` eller `waf rule reject: …`. WAF:en får också veta vem som beslutade: passkeyns namn eller användaren från inloggningstjänsten. Efter inloggning med lösenord vet socd inte vem det är och skickar inget namn.
+- Spärrar blir händelser på samma sätt: `waf address blocked: …` och `waf address unblocked: …`.
 
 ### Världskarta
 
