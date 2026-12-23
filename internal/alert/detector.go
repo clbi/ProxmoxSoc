@@ -23,6 +23,7 @@ type Detector struct {
 	Alerts *Store
 	Notify *HomeAssistant // may be nil
 	Agents *AgentWatch    // may be nil
+	Blocks *Blocker       // may be nil
 	Log    *slog.Logger
 
 	mu     sync.Mutex
@@ -50,6 +51,9 @@ func (d *Detector) SetRules(rs []*rules.Rule) {
 func (d *Detector) Insert(ctx context.Context, events []event.Event) error {
 	if err := d.Events.Insert(ctx, events); err != nil {
 		return err
+	}
+	if err := d.Alerts.markWAFRequests(ctx, wafRequests(events)); err != nil {
+		d.Log.Error("store latest waf requests", "err", err)
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -98,6 +102,9 @@ func (d *Detector) raise(ctx context.Context, a rules.Alert, muted *map[string]t
 		return
 	}
 	d.Log.Info("alert", "id", id, "rule", a.RuleID, "severity", a.Severity, "title", a.Title)
+	if a.Block != nil && d.Blocks != nil {
+		d.Blocks.queueBlock(ctx, Stored{ID: id, Status: StatusOpen, Alert: a})
+	}
 	if *muted == nil {
 		if *muted, err = d.Alerts.Muted(ctx, time.Now()); err != nil {
 			d.Log.Error("read muted rules", "err", err)

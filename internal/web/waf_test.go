@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/waf"
 )
@@ -175,6 +177,23 @@ func TestWAFPages(t *testing.T) {
 	if code != http.StatusBadGateway {
 		t.Errorf("WAF down: %d", code)
 	}
+}
+
+func TestWAFLastRequest(t *testing.T) {
+	e := setupWAF(t, &fakeWAF{}, true)
+	c := e.login(t)
+	_, body := e.get(t, c, "/waf")
+	contains(t, body, "blog<small>no requests yet</small>", "has not received any request to this app")
+
+	at := time.Now().Add(-5 * time.Minute)
+	d := &alert.Detector{Events: e.events, Alerts: e.alerts, Log: e.srv.cfg.Log}
+	if err := d.Insert(context.Background(), []event.Event{{App: "waf", Received: at, Timestamp: at,
+		Message: `{"event":"request","app":"shop","status":200}`}}); err != nil {
+		t.Fatal(err)
+	}
+	_, body = e.get(t, c, "/waf")
+	contains(t, body, "shop<small>5 min ago</small>", "blog<small>no requests yet</small>",
+		"Last request received <b>"+at.Local().Format("2006-01-02 15:04:05")+"</b> (5 min ago)")
 }
 
 func TestWAFDecide(t *testing.T) {
@@ -536,7 +555,7 @@ func TestCovering(t *testing.T) {
 		"":     {PathPrefix: "/.en", App: "shop"},
 	} {
 		got := ""
-		if b := covering(blocks, r); b != nil {
+		if b := waf.Covering(blocks, r); b != nil {
 			got = b.ID
 		}
 		if got != want {
@@ -551,6 +570,55 @@ func TestUnsafeBlock(t *testing.T) {
 	} {
 		if got := unsafeBlock(netip.MustParsePrefix(network), "10.0.0.5") != ""; got != want {
 			t.Errorf("%s: %v", network, got)
+		}
+	}
+}
+
+func TestAutoBlockOnAlert(t *testing.T) {
+	e := setupWith(t, func(c *Config) {
+		c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}
+	})
+	c := e.login(t)
+	ctx := context.Background()
+	_, body := e.get(t, c, "/alerts/1")
+	lacks(t, body, `id="autoblock"`)
+
+	at := time.Now()
+	for _, tc := range []struct {
+		block alert.AutoBlock
+		want  string
+	}{
+		{alert.AutoBlock{Status: alert.BlockPlaced, Until: at.Add(time.Hour)}, "until " + at.Add(time.Hour).Format("2006-01-02 15:04:05")},
+		{alert.AutoBlock{Status: alert.BlockCovered}, "already blocked in the WAF until it is removed"},
+		{alert.AutoBlock{Status: alert.BlockSkipped, Detail: "It is private."}, "was not blocked. It is private."},
+		{alert.AutoBlock{Status: alert.BlockFailed, Detail: "No WAF <b>."}, "could not be blocked. No WAF &lt;b&gt;."},
+		{alert.AutoBlock{Status: alert.BlockPending}, "is being blocked"},
+	} {
+		tc.block.AlertID, tc.block.Target, tc.block.At = 1, "203.0.113.7", at
+		if err := e.alerts.SaveAutoBlock(ctx, tc.block); err != nil {
+			t.Fatal(err)
+		}
+		_, body := e.get(t, c, "/alerts/1")
+		contains(t, body, `id="autoblock"`, "203.0.113.7", tc.want)
+	}
+
+	// Whoever is signed in is remembered; others and private addresses are not.
+	from := func(c *http.Client, ip string) {
+		req, _ := http.NewRequest("GET", e.ts.URL+"/alerts", nil)
+		req.Header.Set("X-Forwarded-For", ip)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	from(c, "198.51.100.20")
+	from(c, "192.168.1.20")
+	from(e.client(), "198.51.100.21")
+	for ip, want := range map[string]bool{"198.51.100.20": true, "198.51.100.21": false, "192.168.1.20": false} {
+		got, err := e.alerts.IsOperator(ctx, netip.MustParsePrefix(ip+"/32"), at.Add(-time.Minute))
+		if err != nil || got != want {
+			t.Errorf("%s: operator = %v, %v", ip, got, err)
 		}
 	}
 }

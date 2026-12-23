@@ -479,6 +479,7 @@ textarea:focus { outline: none; border-color: rgba(34, 211, 238, .6); box-shadow
 textarea::placeholder { color: var(--muted); }
 .waf-app { margin: 0; }
 .waf-app b { color: var(--fg); }
+.waf-apps small { display: block; font-size: .72rem; font-weight: 400; opacity: .8; white-space: nowrap; }
 .waf-form { display: flex; flex-direction: column; gap: 1.25rem; }
 .waf-path, .waf-rule p, .waf-rule code, .waf-ruleset li { overflow-wrap: anywhere; }
 .waf-path { font-family: "JetBrains Mono", ui-monospace, monospace; }

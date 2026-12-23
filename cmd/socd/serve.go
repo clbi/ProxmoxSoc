@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/geo"
 	"github.com/clbi/proxmoxsoc/internal/ingest"
 	"github.com/clbi/proxmoxsoc/internal/rules"
@@ -56,6 +57,7 @@ func serve(args []string) error {
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
 	wafFile := fs.String("waf-file", "", "file with the address and token of a SelfImprovingWAF, written from the web interface (default <data>/waf.json)")
+	neverBlock := fs.String("never-block", "", "comma-separated IPs or CIDRs that no rule blocks automatically, besides private addresses, Cloudflare, -web-trusted-proxies and those of signed-in users")
 	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
 	agentSilent := fs.Duration("agent-silent-after", 15*time.Minute, "alert when a socd-agent has sent nothing for this long (0 turns it off)")
 	mapHome := fs.String("map-home", "59.33,18.07", "latitude,longitude where attack arcs on the world map end")
@@ -91,6 +93,18 @@ func serve(args []string) error {
 		log.Error("read past socd-agent status", "err", err)
 	}
 	det := &alert.Detector{Events: st, Alerts: alerts, Notify: notify, Agents: agents, Log: log}
+	det.Blocks = alert.NewBlocker(alerts, log)
+	if det.Blocks.Never, err = parsePrefixes(*neverBlock); err != nil {
+		return fmt.Errorf("-never-block: %w", err)
+	}
+	proxies, err := parsePrefixes(*webProxies)
+	if err != nil {
+		return fmt.Errorf("-web-trusted-proxies: %w", err)
+	}
+	det.Blocks.Never = append(det.Blocks.Never, proxies...)
+	if err := alerts.FailPendingBlocks(ctx); err != nil {
+		return err
+	}
 	go func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -178,10 +192,6 @@ func serve(args []string) error {
 	}
 
 	if *webAddr != "" {
-		proxies, err := parsePrefixes(*webProxies)
-		if err != nil {
-			return fmt.Errorf("-web-trusted-proxies: %w", err)
-		}
 		pkFile := *webPasskeys
 		if pkFile == "" {
 			pkFile = filepath.Join(*dataDir, "web-passkeys.json")
@@ -218,6 +228,15 @@ func serve(args []string) error {
 		}
 	}
 
+	det.Blocks.Audit = func(msg string) {
+		now := time.Now()
+		srv.Submit(event.Event{Received: now, Timestamp: now, Host: "socd", App: "socd-web",
+			Facility: 10, Severity: 5, Transport: "internal", Message: msg})
+	}
+	// After the web interface, which holds the connection to the WAF. Counted
+	// as a listener since it submits events, which must end before srv closes.
+	start("automatic blocks", func() error { det.Blocks.Run(ctx); return nil })
+
 	go maintain(ctx, st, srv, *retention, log)
 
 	var runErr error
@@ -246,6 +265,7 @@ func startWeb(ctx context.Context, addr string, wc web.Config, certFile, keyFile
 	if err != nil {
 		return err
 	}
+	det.Blocks.API = ui.BlockAPI
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
 		return fmt.Errorf("web: %w", err)

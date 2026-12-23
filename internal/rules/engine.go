@@ -1,6 +1,8 @@
 package rules
 
 import (
+	"hash/maphash"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +29,7 @@ type Alert struct {
 	Fields   map[string]string // fields of the event that completed the alert
 	Count    int               // matching events behind the alert
 	Samples  []string          // the latest matching messages, at most maxSamples
+	Block    *Block            // the rule's automatic block, if it has one
 }
 
 // SeenStore remembers first_seen keys across restarts.
@@ -60,6 +63,7 @@ func (m *MemorySeen) CheckAndMark(ruleID, key string, _ time.Time) (bool, error)
 
 type groupState struct {
 	times   []time.Time
+	values  []uint64 // hashes of the distinct field, one for each of times
 	samples []string
 	until   time.Time // suppressed until
 }
@@ -74,6 +78,7 @@ type Engine struct {
 	rules []*Rule
 	state map[string]*ruleState
 	seen  SeenStore
+	seed  maphash.Seed
 }
 
 // NewEngine returns an engine for the enabled rules.
@@ -81,7 +86,7 @@ func NewEngine(rules []*Rule, seen SeenStore) *Engine {
 	if seen == nil {
 		seen = &MemorySeen{}
 	}
-	e := &Engine{state: map[string]*ruleState{}, seen: seen}
+	e := &Engine{state: map[string]*ruleState{}, seen: seen, seed: maphash.MakeSeed()}
 	for _, r := range rules {
 		if r.Disabled {
 			continue
@@ -199,9 +204,17 @@ func (e *Engine) apply(r *Rule, ev event.Event, fields map[string]string) (*Aler
 		if !ok {
 			return nil, nil
 		}
+		value := fields[t.Distinct]
+		if t.Distinct != "" && value == "" {
+			return nil, nil
+		}
 		g := st.group(key, now, time.Duration(t.Window))
 		cutoff := now.Add(-time.Duration(t.Window))
 		g.times = trimBefore(g.times, cutoff)
+		if t.Distinct != "" {
+			g.values = g.values[len(g.values)-len(g.times):]
+			g.addDistinct(maphash.String(e.seed, value), t.Count)
+		}
 		g.times = append(g.times, now)
 		g.samples = append(g.samples, ev.Message)
 		if len(g.samples) > maxSamples {
@@ -216,7 +229,7 @@ func (e *Engine) apply(r *Rule, ev event.Event, fields map[string]string) (*Aler
 			suppress = time.Duration(t.Window)
 		}
 		g.until = now.Add(suppress)
-		g.times, g.samples = nil, nil
+		g.times, g.values, g.samples = nil, nil, nil
 		return a, nil
 
 	default:
@@ -231,6 +244,21 @@ func (e *Engine) apply(r *Rule, ev event.Event, fields map[string]string) (*Aler
 		}
 		return newAlert(r, now, key, fields, 1, []string{ev.Message}), nil
 	}
+}
+
+// addDistinct makes room for a value that is about to be added to times: the
+// same value from before is forgotten, and so is the oldest one if there are
+// already count of them, which keeps the search short in a flood.
+func (g *groupState) addDistinct(value uint64, count int) {
+	i := slices.Index(g.values, value)
+	if i < 0 && len(g.values) >= count {
+		i = 0
+	}
+	if i >= 0 {
+		g.values = slices.Delete(g.values, i, i+1)
+		g.times = slices.Delete(g.times, i, i+1)
+	}
+	g.values = append(g.values, value)
 }
 
 // group returns the state for key, creating it and evicting stale groups
@@ -301,6 +329,7 @@ func newAlert(r *Rule, t time.Time, key string, fields map[string]string, count 
 		Fields:   f,
 		Count:    count,
 		Samples:  append([]string(nil), samples...),
+		Block:    r.Block,
 	}
 }
 

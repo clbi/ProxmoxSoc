@@ -50,9 +50,25 @@ CREATE TABLE IF NOT EXISTS cloudflare_rules (
 	removed    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS cloudflare_rules_alert ON cloudflare_rules(alert_id);
+CREATE TABLE IF NOT EXISTS auto_blocks (
+	alert_id INTEGER PRIMARY KEY,
+	target   TEXT NOT NULL,
+	status   TEXT NOT NULL,
+	detail   TEXT NOT NULL DEFAULT '',
+	at       INTEGER NOT NULL,
+	until    INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS operators (
+	network TEXT PRIMARY KEY,
+	seen    INTEGER NOT NULL
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS muted (
 	rule_id TEXT PRIMARY KEY,
 	until   INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS waf_seen (
+	app  TEXT PRIMARY KEY,
+	last INTEGER NOT NULL
 );
 `
 

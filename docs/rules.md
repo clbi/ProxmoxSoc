@@ -26,10 +26,15 @@ threshold:
   count: 5                         # så många träffar ...
   window: 2m                       # ... inom det här fönstret ...
   group_by: [host, src_ip]         # ... med samma värden på de här fälten
+  distinct: user                   # valfritt: räkna olika värden på fältet, inte händelser
 first_seen:
   fields: [host, user, src_ip]     # larma första gången kombinationen syns
 
 suppress: 30m                      # inget nytt larm för samma grupp inom den tiden
+
+block:                             # valfritt: spärra adressen i WAF:en utan att fråga
+  field: src_ip                    # fältet med adressen; måste finnas i group_by
+  for: 1h                          # 1m till 168h
 ```
 
 **Fält** som finns på varje händelse är `host`, `app`, `procid`, `msgid`, `source` (avsändarens adress, och `cn=<namn>` vid TLS), `transport`, `message`, `severity` och `facility`. Till dem kommer de namngivna grupperna från `regex`.
@@ -40,6 +45,27 @@ suppress: 30m                      # inget nytt larm för samma grupp inom den t
 - En tröskelregel undertrycker som standard lika länge som sitt fönster.
 - En enkel regel undertrycker per `host`, och bara om `suppress` är satt.
 - `first_seen`-nycklar sparas i `state.db` och överlever omstarter.
+
+## Automatisk spärr
+
+Med `block` spärrar socd adressen i den anslutna [SelfImprovingWAF](deploy.md#waf), i alla appar, så fort regeln larmar. Det händer bara för regler som har `block`.
+
+```yaml
+threshold: {count: 10, distinct: path, window: 5m, group_by: [client_ip]}
+suppress: 1h
+block: {field: client_ip, for: 1h}
+```
+
+- Regeln måste ha `threshold`, så att en enda händelse aldrig räcker. `suppress` får inte vara längre än spärren, för då skulle den som fortsätter efteråt inte spärras igen.
+- Räkna hellre olika värden (`distinct`) än händelser. En vanlig besökare kan fråga efter samma saknade fil många gånger.
+- För IPv6 spärras hela /64-nätet, eftersom en besökare kan byta adress inom det.
+- De här spärras aldrig: privata adresser, Cloudflares nät, adresserna i `-web-trusted-proxies` och `-never-block`, och adresser som någon har varit inloggad i socd från de senaste 30 dagarna.
+- En spärr som redan finns och varar minst lika länge ändras inte.
+- Larmet visar om adressen spärrades, till när, och varför om det inte gick. Ta bort spärren där eller under **WAF → Blocked addresses**. Svarar inte WAF:en försöker socd tre gånger.
+- Varje försök blir en händelse med `app: socd-web`: `waf automatic block placed: …`, eller `covered`, `skipped` eller `failed`.
+- Prova regeln med `socd rules test` först. Det spärrar ingenting.
+
+En äldre socd känner inte till `block` och `distinct` och avvisar då hela regeluppsättningen. Uppgradera socd innan reglerna läggs in.
 
 ## Verktyg
 
