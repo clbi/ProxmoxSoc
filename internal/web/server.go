@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
@@ -88,6 +89,7 @@ type Server struct {
 	oidc     *oidcProvider // nil when OIDC is unset
 	cf       cfState
 	waf      wafState
+	seen     seenOperators
 	traffic  trafficCache
 	tpl      map[string]*template.Template
 	mux      *http.ServeMux
@@ -259,8 +261,38 @@ func (s *Server) private(h http.HandlerFunc) http.Handler {
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
+		s.sawOperator(r)
 		h(w, r)
 	})
+}
+
+// seenOperators is when each address was last stored as an operator's.
+type seenOperators struct {
+	mu sync.Mutex
+	at map[netip.Addr]time.Time
+}
+
+// sawOperator remembers the address of someone signed in, so that no rule
+// blocks it automatically. Pages reload often, so it is stored once an hour.
+func (s *Server) sawOperator(r *http.Request) {
+	addr, err := netip.ParseAddr(s.clientIP(r))
+	if err != nil || !cloudflare.Blockable(addr.Unmap()) {
+		return // never blocked automatically anyway
+	}
+	now := s.cfg.now()
+	s.seen.mu.Lock()
+	defer s.seen.mu.Unlock()
+	if now.Sub(s.seen.at[addr]) < time.Hour {
+		return
+	}
+	if err := s.cfg.Alerts.SawOperator(r.Context(), addr, now); err != nil {
+		s.cfg.Log.Error("remember operator's address", "err", err)
+		return
+	}
+	if s.seen.at == nil || len(s.seen.at) > 1000 {
+		s.seen.at = map[netip.Addr]time.Time{}
+	}
+	s.seen.at[addr] = now
 }
 
 // autoRefresh is how often, in seconds, live pages (the overview and the
@@ -624,6 +656,11 @@ func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int,
 		s.fail(w, err)
 		return
 	}
+	auto, err := s.cfg.Alerts.AutoBlock(r.Context(), a.ID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
 	wa := s.wafAlertData(r, a)
 	if wa != nil && inUse != nil {
 		for i := range wa.Targets {
@@ -635,7 +672,7 @@ func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int,
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": wa})
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": wa, "Auto": auto})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {

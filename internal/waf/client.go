@@ -447,6 +447,24 @@ type BlockRequest struct {
 	ExpiresAt  time.Time // zero: until it is removed
 }
 
+// Covering returns the block that covers most narrowly all of what r would
+// block, or nil.
+func Covering(blocks []Block, r BlockRequest) *Block {
+	var found *Block
+	for i, b := range blocks {
+		if r.PathPrefix != "" {
+			if b.PathPrefix != "" && strings.HasPrefix(r.PathPrefix, b.PathPrefix) && (b.App == "" || b.App == r.App) &&
+				(found == nil || len(b.PathPrefix) > len(found.PathPrefix)) {
+				found = &blocks[i]
+			}
+		} else if b.PathPrefix == "" && b.Network.Bits() <= r.Network.Bits() && b.Network.Contains(r.Network.Addr()) &&
+			(found == nil || b.Network.Bits() > found.Network.Bits()) {
+			found = &blocks[i]
+		}
+	}
+	return found
+}
+
 // Block adds a block. Blocking the same thing again replaces the reason and
 // the end.
 func (c *Client) Block(ctx context.Context, r BlockRequest) (Block, error) {

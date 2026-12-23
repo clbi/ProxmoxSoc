@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -99,6 +100,7 @@ type Rule struct {
 	Threshold   *Threshold            `yaml:"threshold"`
 	FirstSeen   *FirstSeen            `yaml:"first_seen"`
 	Suppress    Duration              `yaml:"suppress"` // no repeat alert for the same group within
+	Block       *Block                `yaml:"block"`    // refuse the address in the WAF; needs threshold
 
 	File  string     `yaml:"-"`
 	Sigma *SigmaInfo `yaml:"-"` // set for rules loaded from Sigma files
@@ -111,10 +113,39 @@ type Rule struct {
 }
 
 // Threshold fires when Count matching events share a group within Window.
+// With Distinct, events with the same value of that field count as one.
 type Threshold struct {
-	Count   int      `yaml:"count"`
-	Window  Duration `yaml:"window"`
-	GroupBy []string `yaml:"group_by"`
+	Count    int      `yaml:"count"`
+	Window   Duration `yaml:"window"`
+	GroupBy  []string `yaml:"group_by"`
+	Distinct string   `yaml:"distinct"`
+}
+
+// Block makes socd refuse an address in the WAF when the rule alerts, without
+// asking anyone.
+type Block struct {
+	Field string   `yaml:"field"` // holds the address; must be in threshold.group_by
+	For   Duration `yaml:"for"`
+}
+
+// maxBlock bounds automatic blocks. Longer ones are for a person to decide.
+const maxBlock = 7 * 24 * time.Hour
+
+func (r *Rule) checkBlock() error {
+	b, t := r.Block, r.Threshold
+	if t == nil {
+		return errors.New("block needs a threshold: one event is not enough to shut someone out")
+	}
+	if !slices.Contains(t.GroupBy, b.Field) {
+		return errors.New("block.field must be one of the fields in threshold.group_by")
+	}
+	if d := time.Duration(b.For); d < time.Minute || d > maxBlock {
+		return fmt.Errorf("block.for must be between 1m and %s", maxBlock)
+	}
+	if r.Suppress > b.For || r.Suppress == 0 && t.Window > b.For {
+		return errors.New("suppress (by default threshold.window) must not be longer than block.for, or an address that goes on after the block would not be blocked again")
+	}
+	return nil
 }
 
 // FirstSeen fires the first time a combination of Fields is seen.
@@ -160,6 +191,11 @@ func (r *Rule) compile() error {
 		}
 		if t.Window <= 0 {
 			return errors.New("threshold.window is required")
+		}
+	}
+	if r.Block != nil {
+		if err := r.checkBlock(); err != nil {
+			return err
 		}
 	}
 	if f := r.FirstSeen; f != nil && len(f.Fields) == 0 {
