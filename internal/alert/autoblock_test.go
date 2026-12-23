@@ -128,6 +128,51 @@ func TestAutoBlock(t *testing.T) {
 	}
 }
 
+func TestNeverBlockName(t *testing.T) {
+	ctx := context.Background()
+	alerts, err := OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer alerts.Close()
+	api := &fakeAPI{}
+	b := NewBlocker(alerts, quiet)
+	b.retry, b.API, b.NeverNames = time.Millisecond, func() BlockAPI { return api }, []string{"home.example.com"}
+	home, fails := "203.0.113.5", 0
+	b.lookup = func(_ context.Context, host string) ([]netip.Addr, error) {
+		if fails > 0 {
+			fails--
+			return nil, errors.New("no such host")
+		}
+		// As the resolver may return IPv4 addresses.
+		return []netip.Addr{netip.MustParseAddr("2a01:1234:5:6::1"), netip.MustParseAddr("::ffff:" + home)}, nil
+	}
+	try := func(addr string) AutoBlock {
+		return b.block(ctx, Stored{ID: 1, Alert: rules.Alert{Fields: map[string]string{"ip": addr},
+			Block: &rules.Block{Field: "ip", For: rules.Duration(time.Hour)}}})
+	}
+	for _, addr := range []string{home, "2a01:1234:5:6::99"} {
+		if r := try(addr); r.Status != BlockSkipped || !strings.Contains(r.Detail, "home.example.com") {
+			t.Errorf("%s: %+v", addr, r)
+		}
+	}
+	fails = 3
+	if r := try("203.0.113.6"); r.Status != BlockFailed || !strings.Contains(r.Detail, "no such host") || len(api.blocks) != 0 {
+		t.Errorf("name not found: %+v", r)
+	}
+	fails = 2
+	if r := try("203.0.113.6"); r.Status != BlockPlaced {
+		t.Errorf("found on the third try: %+v", r)
+	}
+	home = "203.0.113.7" // the address changes while socd runs
+	if r := try("203.0.113.7"); r.Status != BlockSkipped {
+		t.Errorf("new address: %+v", r)
+	}
+	if r := try("203.0.113.5"); r.Status != BlockPlaced {
+		t.Errorf("old address: %+v", r)
+	}
+}
+
 func scanRule(t *testing.T) *rules.Rule {
 	t.Helper()
 	return loadRule(t, `

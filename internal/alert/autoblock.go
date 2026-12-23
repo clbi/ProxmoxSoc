@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/netip"
 	"time"
 
@@ -33,16 +34,23 @@ type Blocker struct {
 	// Never lists networks that are left alone, besides private addresses,
 	// Cloudflare's and those of the operators.
 	Never []netip.Prefix
-	Audit func(message string) // may be nil
-	Log   *slog.Logger
+	// NeverNames are host names whose addresses are left alone too. They are
+	// looked up before each block, since a home's address can change.
+	NeverNames []string
+	Audit      func(message string) // may be nil
+	Log        *slog.Logger
 
-	queue chan Stored
-	retry time.Duration // before the second attempt; doubled after that
+	queue  chan Stored
+	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	retry  time.Duration // before the second attempt; doubled after that
 }
 
 // NewBlocker returns a Blocker that queues blocks until Run is called.
 func NewBlocker(alerts *Store, log *slog.Logger) *Blocker {
-	return &Blocker{Alerts: alerts, Log: log, queue: make(chan Stored, 100), retry: 2 * time.Second}
+	return &Blocker{Alerts: alerts, Log: log, queue: make(chan Stored, 100), retry: 2 * time.Second,
+		lookup: func(ctx context.Context, host string) ([]netip.Addr, error) {
+			return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		}}
 }
 
 // Run blocks what is queued until ctx is done.
@@ -157,11 +165,41 @@ func (b *Blocker) spared(ctx context.Context, network netip.Prefix) (string, err
 			return "It is on the list of addresses that are never blocked.", nil
 		}
 	}
+	for _, name := range b.NeverNames {
+		addrs, err := b.addresses(ctx, name)
+		if err != nil {
+			return "", err
+		}
+		for _, a := range addrs {
+			if visitorNetwork(a).Overlaps(network) {
+				return "It is the address of " + name + ", which is never blocked.", nil
+			}
+		}
+	}
 	own, err := b.Alerts.IsOperator(ctx, network, time.Now().AddDate(0, 0, -operatorDays))
 	if own {
 		return fmt.Sprintf("Someone has been signed in to socd from it in the last %d days.", operatorDays), nil
 	}
 	return "", err
+}
+
+// addresses looks up a name, and tries again if that fails.
+func (b *Blocker) addresses(ctx context.Context, name string) ([]netip.Addr, error) {
+	delay := b.retry
+	for attempt := 1; ; attempt++ {
+		lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		addrs, err := b.lookup(lctx, name)
+		cancel()
+		if err == nil || attempt == 3 {
+			return addrs, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay *= 2
+	}
 }
 
 func (b *Blocker) finish(ctx context.Context, r AutoBlock) {
