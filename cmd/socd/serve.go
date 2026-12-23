@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ func serve(args []string) error {
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
 	wafFile := fs.String("waf-file", "", "file with the address and token of a SelfImprovingWAF, written from the web interface (default <data>/waf.json)")
-	neverBlock := fs.String("never-block", "", "comma-separated IPs or CIDRs that no rule blocks automatically, besides private addresses, Cloudflare, -web-trusted-proxies and those of signed-in users")
+	neverBlock := fs.String("never-block", "", "comma-separated IPs, CIDRs or host names (looked up before each block) that no rule blocks automatically, besides private addresses, Cloudflare, -web-trusted-proxies and those of signed-in users")
 	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
 	agentSilent := fs.Duration("agent-silent-after", 15*time.Minute, "alert when a socd-agent has sent nothing for this long (0 turns it off)")
 	mapHome := fs.String("map-home", "59.33,18.07", "latitude,longitude where attack arcs on the world map end")
@@ -94,7 +95,7 @@ func serve(args []string) error {
 	}
 	det := &alert.Detector{Events: st, Alerts: alerts, Notify: notify, Agents: agents, Log: log}
 	det.Blocks = alert.NewBlocker(alerts, log)
-	if det.Blocks.Never, err = parsePrefixes(*neverBlock); err != nil {
+	if det.Blocks.Never, det.Blocks.NeverNames, err = parseNeverBlock(*neverBlock); err != nil {
 		return fmt.Errorf("-never-block: %w", err)
 	}
 	proxies, err := parsePrefixes(*webProxies)
@@ -362,6 +363,24 @@ func parsePrefixes(list string) ([]netip.Prefix, error) {
 		out = append(out, netip.PrefixFrom(a, a.BitLen()))
 	}
 	return out, nil
+}
+
+// hostName is a DNS name with a dot, whose last label is not a number: then it
+// is a misspelled address.
+var hostName = regexp.MustCompile(`^(?i)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*$`)
+
+// parseNeverBlock splits a comma-separated list into networks and host names.
+func parseNeverBlock(list string) (nets []netip.Prefix, names []string, err error) {
+	var rest []string
+	for _, f := range strings.Split(list, ",") {
+		if f = strings.TrimSpace(f); hostName.MatchString(f) {
+			names = append(names, f)
+		} else {
+			rest = append(rest, f)
+		}
+	}
+	nets, err = parsePrefixes(strings.Join(rest, ","))
+	return nets, names, err
 }
 
 // loadRulesDir loads rules, treating a missing directory as no rules.

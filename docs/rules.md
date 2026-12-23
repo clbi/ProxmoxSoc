@@ -60,6 +60,7 @@ block: {field: client_ip, for: 1h}
 - Räkna hellre olika värden (`distinct`) än händelser. En vanlig besökare kan fråga efter samma saknade fil många gånger.
 - För IPv6 spärras hela /64-nätet, eftersom en besökare kan byta adress inom det.
 - De här spärras aldrig: privata adresser, Cloudflares nät, adresserna i `-web-trusted-proxies` och `-never-block`, och adresser som någon har varit inloggad i socd från de senaste 30 dagarna.
+- `-never-block` tar adresser, nät och namn, till exempel `-never-block 192.0.2.7,hemma.example.com`. Namn slås upp inför varje spärr, så ett dynamiskt DNS-namn för hemmet följer med när adressen ändras. Går namnet inte att slå upp görs ingen spärr, och larmet säger det.
 - En spärr som redan finns och varar minst lika länge ändras inte.
 - Larmet visar om adressen spärrades, till när, och varför om det inte gick. Ta bort spärren där eller under **WAF → Blocked addresses**. Svarar inte WAF:en försöker socd tre gånger.
 - Varje försök blir en händelse med `app: socd-web`: `waf automatic block placed: …`, eller `covered`, `skipped` eller `failed`.
