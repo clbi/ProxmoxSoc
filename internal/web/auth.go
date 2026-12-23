@@ -153,10 +153,20 @@ func (a *auth) sign(payload []byte) []byte {
 	return m.Sum(nil)
 }
 
-func (a *auth) newSession(w http.ResponseWriter, now time.Time) {
+// signSession marks what it signs as a session. The same key signs the cookie
+// that anyone gets when starting an OpenID Connect sign-in, and that one must
+// never pass as a session.
+func (a *auth) signSession(payload []byte) []byte {
+	return a.sign(append([]byte("session\x00"), payload...))
+}
+
+// newSession signs the visitor in. who is the passkey's name or the OpenID
+// Connect user, and empty after a password.
+func (a *auth) newSession(w http.ResponseWriter, now time.Time, who string) {
 	payload := make([]byte, 8)
 	binary.BigEndian.PutUint64(payload, uint64(now.Add(sessionTTL).Unix()))
-	val := base64.RawURLEncoding.EncodeToString(append(payload, a.sign(payload)...))
+	payload = append(payload, truncate(who, maxWho)...)
+	val := base64.RawURLEncoding.EncodeToString(append(payload, a.signSession(payload)...))
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: val, Path: "/",
 		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode,
@@ -164,20 +174,30 @@ func (a *auth) newSession(w http.ResponseWriter, now time.Time) {
 	})
 }
 
+// maxWho is the longest name, in characters, that a session keeps.
+const maxWho = 100
+
 func (a *auth) valid(r *http.Request, now time.Time) bool {
+	_, ok := a.session(r, now)
+	return ok
+}
+
+// session returns who is signed in, if the session is valid. A valid session
+// has an empty name when socd does not know who it is.
+func (a *auth) session(r *http.Request, now time.Time) (who string, ok bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
-		return false
+		return "", false
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
-	if err != nil || len(raw) != 8+sha256.Size {
-		return false
+	if err != nil || len(raw) < 8+sha256.Size {
+		return "", false
 	}
-	payload, mac := raw[:8], raw[8:]
-	if !hmac.Equal(mac, a.sign(payload)) {
-		return false
+	payload, mac := raw[:len(raw)-sha256.Size], raw[len(raw)-sha256.Size:]
+	if !hmac.Equal(mac, a.signSession(payload)) {
+		return "", false
 	}
-	return now.Unix() < int64(binary.BigEndian.Uint64(payload))
+	return string(payload[8:]), now.Unix() < int64(binary.BigEndian.Uint64(payload))
 }
 
 func clearSession(w http.ResponseWriter) {

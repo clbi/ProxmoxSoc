@@ -1,0 +1,43 @@
+{{define "content"}}
+<a class="back" href="/waf">← WAF</a>
+<div class="page-head">
+  <div>
+    <h1>Connect a WAF</h1>
+    <p class="muted">Connect SelfImprovingWAF to see its map of the apps it protects, and approve or reject the rules it proposes.</p>
+  </div>
+</div>
+{{if eq .Saved "ok"}}<p class="cf-done">Saved. The WAF accepted the token. <a href="/waf">Open the WAF page</a></p>{{end}}
+{{if eq .Saved "removed"}}<p class="cf-done">The connection has been removed. The token still works in the WAF until you remove it from waf.yaml.</p>{{end}}
+{{with .Error}}<p class="error" role="alert">{{visible .}}</p>{{end}}
+<div class="grid-two">
+  <section class="card">
+    <div class="card-head"><h2>Connection</h2>{{if .Enabled}}<span class="status-tag st-on">connected</span>{{else}}<span class="muted">not connected</span>{{end}}</div>
+    <form method="post" action="/settings/waf" class="settings-form" autocomplete="off">
+      <label for="waf-url">Address of the admin API</label>
+      <input id="waf-url" name="url" type="url" required maxlength="300" spellcheck="false" value="{{.URL}}" placeholder="https://waf.internal:9180">
+      <label for="waf-token">Token</label>
+      <input id="waf-token" name="token" type="password" maxlength="512" spellcheck="false" autocomplete="new-password"
+        {{if not .Enabled}}required{{end}} placeholder="{{if .Enabled}}saved ({{.Hint}}), leave empty to keep it{{else}}paste the contents of soc-token{{end}}">
+      <label for="waf-ca">Certificate (empty if it is from a public authority)</label>
+      <textarea id="waf-ca" name="ca" rows="7" maxlength="65536" spellcheck="false" placeholder="paste admin-cert.pem, starting with -----BEGIN CERTIFICATE-----">{{.CA}}</textarea>
+      <div class="actions"><button class="primary" name="action" value="save">Test and save</button></div>
+    </form>
+    {{if .Enabled}}
+    <form method="post" action="/settings/waf" class="inline cf-remove">
+      <input type="hidden" name="action" value="remove">
+      <button class="ghost">Remove connection</button>
+    </form>
+    {{end}}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>In the WAF</h2></div>
+    <ol class="steps">
+      <li>Create a token and a certificate, as described under <a href="https://github.com/clbi/SelfImprovingWAF/blob/main/docs/admin-api.md#connect-another-system" rel="noreferrer noopener" target="_blank">Connect another system</a>.</li>
+      <li>Add a client for socd to <code>waf.yaml</code> with <code>access: operate</code>. With <code>read</code> you can look, but not approve or reject.</li>
+      <li>Make the port reachable from socd only.</li>
+      <li>Paste the address, the token and <code>admin-cert.pem</code> here. Never paste <code>admin-key.pem</code>.</li>
+    </ol>
+    <p class="muted small">The token is kept on the server in <code>{{.File}}</code> and is never sent to the browser.</p>
+  </section>
+</div>
+{{end}}

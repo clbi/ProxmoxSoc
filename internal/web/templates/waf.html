@@ -1,0 +1,150 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <h1>WAF</h1>
+    <p class="muted">What the web application firewall has learned about an app, and the rules it proposes from that.{{with .Status}} Version {{visible .Version}}.{{end}}</p>
+  </div>
+  <a class="btn" href="/settings/waf">Connection</a>
+</div>
+{{if not .Enabled}}
+<div class="card empty">
+  <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.3h18M3 14.7h18M9 4v5.3M15 9.3v5.4M9 14.7V20"/></svg>
+  <p>No WAF is connected.</p>
+  <a class="btn primary" href="/settings/waf">Connect a WAF</a>
+</div>
+{{else if .Unavailable}}
+<p class="error">{{visible .Unavailable}}</p>
+{{else if not .App}}
+<div class="card empty">The WAF does not protect any app yet.</div>
+{{else}}
+{{$app := .App.Name}}
+{{if gt (len .Status.Apps) 1}}
+<nav class="tabs" aria-label="App">{{range .Status.Apps}}<a href="/waf?app={{.Name}}&amp;view={{$.View}}" {{if eq .Name $app}}aria-current="true"{{end}}>{{visible .Name}}</a>{{end}}</nav>
+{{end}}
+<p class="muted small waf-app"><b>{{visible $app}}</b>{{range .App.Domains}} <span class="chip">{{visible .}}</span>{{end}}
+  {{if eq .App.ApprovalMode "auto"}}Rules that tighten the protection can activate themselves in this app.{{else}}No rule in this app takes effect until you approve it.{{end}}</p>
+<nav class="tabs" aria-label="View">
+  <a href="/waf?app={{$app}}" {{if eq .View "decide"}}aria-current="page"{{end}}>To decide <b>{{.CountDecide}}</b></a>
+  <a href="/waf?app={{$app}}&amp;view=active" {{if eq .View "active"}}aria-current="page"{{end}}>In use <b>{{.CountActive}}</b></a>
+  <a href="/waf?app={{$app}}&amp;view=past" {{if eq .View "past"}}aria-current="page"{{end}}>Turned down <b>{{.CountPast}}</b></a>
+  <a href="/waf?app={{$app}}&amp;view=map" {{if eq .View "map"}}aria-current="page"{{end}}>Map</a>
+</nav>
+{{if .ReadOnly}}<p class="warn" role="status">socd's token may only read, so you cannot approve or reject here. Give {{with .Status.Client.Name}}the client <code>{{visible .}}</code>{{else}}socd's client{{end}} <code>access: operate</code> in waf.yaml and reload the WAF.</p>{{end}}
+{{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
+{{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
+
+{{if eq .View "map"}}
+<form method="get" action="/waf" class="card search">
+  <input type="hidden" name="app" value="{{$app}}"><input type="hidden" name="view" value="map">
+  <input type="search" name="q" value="{{.Filter}}" placeholder="Filter by method or path" aria-label="Filter the map">
+  <button>Filter</button>
+</form>
+<p class="muted small">{{if .Filter}}{{.Matching}} of {{end}}{{.Endpoints}} {{plural .Endpoints "endpoint" "endpoints"}}{{if lt .Shown .Matching}}, showing the {{.Shown}} busiest{{end}}. Updated {{ts .Updated}}. Paths and names come from the app's visitors.</p>
+{{range .Areas}}
+<section class="card">
+  <div class="card-head"><h2 class="waf-path">{{visible .Name}}</h2><span class="muted small nowrap">{{.Requests}} requests</span></div>
+  {{range .Endpoints}}
+  <details class="waf-ep">
+    <summary>
+      <span class="chip waf-method">{{visible .Method}}</span>
+      <span class="waf-path strong">{{visible .Path}}</span>
+      <span class="waf-tags">
+        {{if .Waiting}}<span class="pill sev-medium">{{.Waiting}} to decide</span>{{end}}
+        {{if .InForce}}<span class="pill sev-low">{{.InForce}} in force</span>{{end}}
+        {{if not .Requests}}<span class="pill">no visitors</span>{{end}}
+      </span>
+      <span class="muted small nowrap waf-num">{{.Requests}} requests</span>
+      <svg class="hbar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect class="bg" width="100" height="6" rx="3"/><rect class="fg" width="{{.Share}}" height="6" rx="3"/></svg>
+    </summary>
+    <p class="muted small">{{if .Requests}}{{.Sources}} independent {{plural .Sources "source" "sources"}}. First seen {{ts .FirstSeen}}, last seen {{ts .LastSeen}}.{{else}}Found by the scanner. No visitor has been seen here.{{end}}{{if .Statuses}} Answers:{{range .Statuses}} <span class="chip">{{.}}</span>{{end}}{{end}}</p>
+    {{if .Fields}}
+    <div class="waf-scroll"><table>
+      <thead><tr><th>Field</th><th>In</th><th>Type</th><th>Range or length</th><th class="num">Sources</th></tr></thead>
+      <tbody>{{range .Fields}}<tr>
+        <td><code>{{visible .Name}}</code>{{if .Required}} <span class="muted small">always sent</span>{{end}}{{if .Sensitive}} <span class="chip">sensitive</span>{{end}}</td>
+        <td>{{visible .In}}</td><td>{{visible .Type}}</td>
+        <td>{{with .Min}}from {{num .}} {{end}}{{with .Max}}to {{num .}}{{end}}{{with .MaxLength}}<div class="muted small">longest value: {{.}}</div>{{end}}</td>
+        <td class="num">{{.Sources}}</td>
+      </tr>{{end}}</tbody>
+    </table></div>
+    {{else}}<p class="muted small">No known fields.</p>{{end}}
+    {{if .Rules}}<ul class="waf-ruleset">{{range .Rules}}<li><span class="status-tag {{if eq .State "active"}}st-on{{else}}st-acked{{end}}">{{visible .State}}</span> {{visible .Explanation}}</li>{{end}}</ul>{{end}}
+  </details>
+  {{end}}
+</section>
+{{else}}<div class="card empty">{{if .Filter}}Nothing on the map matches the filter.{{else}}Nothing has been learned yet. An endpoint shows up here once enough independent visitors have used it.{{end}}</div>{{end}}
+
+{{else if eq .View "decide"}}
+{{if .Groups}}
+<form method="post" action="/waf/decide" class="waf-form">
+  {{/* Enter in a form presses its first button. This one does nothing. */}}
+  <button class="waf-enter" name="action" value="none" tabindex="-1" aria-hidden="true"></button>
+  <input type="hidden" name="app" value="{{$app}}">
+  {{range .Groups}}
+  <section class="card waf-group">
+    <div class="card-head">
+      <div><h2>{{visible .Title}} <span class="muted">{{len .Rules}}</span></h2><p class="muted small">{{.About}}</p></div>
+      <label class="waf-all nowrap" hidden><input type="checkbox"> Select all</label>
+    </div>
+    {{range .Rules}}
+    <article class="waf-rule{{if .Changed}} waf-changed{{end}}">
+      <div class="waf-pick">{{if .Bulk}}<input type="checkbox" name="rule" value="{{.Key}}" aria-label="Select: {{visible .Explanation}}">{{end}}</div>
+      <div class="waf-body">
+        {{if .Changed}}<p><span class="pill sev-medium">changed since you looked</span></p>{{end}}
+        {{with .Pending}}
+        <p><span class="pill {{if .Loosens}}sev-high{{else}}sev-low{{end}}">{{if .Remove}}remove rule{{else if .Loosens}}lets more through{{else}}tightens{{end}}</span> Change to a rule you already have</p>
+        <p class="strong">{{visible .Explanation}}</p>
+        {{end}}
+        {{if .Pending}}<p class="muted small">Now ({{visible .State}}): {{visible .Explanation}}</p>{{else}}<p class="strong">{{visible .Explanation}}</p>{{end}}
+        <p class="muted small">Based on {{.Evidence.Requests}} requests from {{.Evidence.Sources}} independent {{plural .Evidence.Sources "source" "sources"}}{{if not .Evidence.LastSeen.IsZero}}, last seen {{ago .Evidence.LastSeen}}{{end}}.{{if .Evidence.Finding}} Suggested from a scanner finding.{{end}}</p>
+        {{with .Trial}}<p class="small{{if .WouldBlock}} warn{{else}} muted{{end}}">In trial since {{ts .Since}}: would have blocked {{.WouldBlock}} of {{.Requests}} requests.{{if .Undetermined}} Another {{.Undetermined}} could not be read in full, and will be blocked too.{{end}}</p>{{end}}
+        {{template "wafdetails" .}}
+      </div>
+      <div class="waf-actions">
+        <button class="sm primary" name="one" value="approve:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Approve change{{else}}Approve{{end}}</button>
+        <button class="sm" name="one" value="reject:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Reject change{{else}}Reject{{end}}</button>
+      </div>
+    </article>
+    {{end}}
+  </section>
+  {{end}}
+  <div class="card waf-bulk">
+    <span class="muted">Selected rules</span>
+    <button class="primary" name="action" value="approve"{{if .ReadOnly}} disabled{{end}}>Approve selected</button>
+    <button name="action" value="reject"{{if .ReadOnly}} disabled{{end}}>Reject selected</button>
+  </div>
+</form>
+<script src="/static/waf.js" defer></script>
+{{else}}<div class="card empty"><svg viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>No rules are waiting for you.</div>{{end}}
+
+{{else}}
+{{range .Groups}}
+<section class="card">
+  <div class="card-head"><div><h2>{{visible .Title}} <span class="muted">{{len .Rules}}</span></h2><p class="muted small">{{.About}}</p></div></div>
+  {{range .Rules}}
+  <article class="waf-rule">
+    <div class="waf-body">
+      <p><span class="status-tag {{if eq .State "active"}}st-on{{else if eq .State "paused"}}st-acked{{else}}st-closed{{end}}">{{visible .State}}</span>{{if .Pending}} <a class="pill sev-medium" href="/waf?app={{$app}}">change to decide</a>{{end}}</p>
+      <p class="strong">{{visible .Explanation}}</p>
+      {{if eq .State "paused"}}<p class="muted small">Only logs, because the app was updated. The WAF is learning the endpoint again.</p>{{end}}
+      {{template "wafdetails" .}}
+    </div>
+  </article>
+  {{end}}
+</section>
+{{else}}<div class="card empty">No rules here.</div>{{end}}
+{{end}}
+{{end}}
+{{end}}
+
+{{define "wafdetails"}}
+<details class="waf-more"{{if eq .Kind "unknown_path"}} open{{end}}><summary>Details</summary>
+  <table class="kv">
+    {{with .Endpoint}}<tr><th>Applies to</th><td><code>{{visible .}}</code></td></tr>{{end}}
+    <tr><th>Condition</th><td><code>{{visible .Condition}}</code></td></tr>
+    {{with .Pending}}{{if .Condition}}<tr><th>New condition</th><td><code>{{visible .Condition}}</code></td></tr>{{end}}{{end}}
+    <tr><th>Rule</th><td><code>{{visible .ID}}</code>, version {{.Version}}</td></tr>
+    {{range .History}}<tr><th>{{ts .Time}}</th><td>{{visible .State}}{{with .Client}} through {{visible .}}{{end}}{{with .Actor}} by {{visible .}}{{end}} <span class="muted small">{{visible .Reason}}</span></td></tr>{{end}}
+  </table>
+</details>
+{{end}}

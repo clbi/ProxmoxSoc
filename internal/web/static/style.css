@@ -468,3 +468,48 @@ button[disabled] { opacity: .45; cursor: not-allowed; filter: none; transform: n
 .steps { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .5rem; line-height: 1.5; }
 .steps ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 .settings-form input { padding: .6rem .8rem; }
+
+/* ---------- WAF ---------- */
+[hidden] { display: none !important; }
+textarea {
+  font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .78rem; color: var(--fg); padding: .6rem .8rem; border-radius: 10px; resize: vertical;
+  background: rgba(2, 6, 18, .55); border: 1px solid var(--line-hi);
+}
+textarea:focus { outline: none; border-color: rgba(34, 211, 238, .6); box-shadow: 0 0 0 4px rgba(34, 211, 238, .12); }
+textarea::placeholder { color: var(--muted); }
+.waf-app { margin: 0; }
+.waf-app b { color: var(--fg); }
+.waf-form { display: flex; flex-direction: column; gap: 1.25rem; }
+.waf-path, .waf-rule p, .waf-rule code, .waf-ruleset li { overflow-wrap: anywhere; }
+.waf-path { font-family: "JetBrains Mono", ui-monospace, monospace; }
+.waf-ep { border-top: 1px solid var(--line); padding: .55rem 0; }
+.waf-ep summary { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr) auto 8rem; gap: .35rem .8rem; align-items: center; cursor: pointer; list-style: none; border-radius: 8px; }
+.waf-ep summary::-webkit-details-marker { display: none; }
+.waf-ep summary:hover .waf-path { color: var(--cyan); }
+.waf-ep summary .hbar { height: 4px; }
+.waf-ep summary .hbar .fg { fill: var(--cyan); }
+.waf-method { text-align: center; }
+.waf-tags { display: flex; gap: .35rem; flex-wrap: wrap; justify-content: flex-end; }
+.waf-tags .pill, .waf-rule .pill { text-transform: none; }
+.waf-num { text-align: right; font-variant-numeric: tabular-nums; }
+.waf-scroll { overflow-x: auto; }
+.waf-ruleset { margin: .6rem 0 0; padding: 0; list-style: none; font-size: .85rem; }
+.waf-ruleset li { margin: .25rem 0; }
+.waf-rule { display: flex; gap: .9rem; align-items: flex-start; padding: .9rem 0; border-top: 1px solid var(--line); }
+.waf-rule.waf-changed { box-shadow: inset 3px 0 0 var(--med); padding-left: .8rem; }
+.waf-body { flex: 1; min-width: 0; }
+.waf-body p { margin: 0 0 .3rem; }
+.waf-pick { width: 1.2rem; flex: none; padding-top: .1rem; }
+.waf-pick input, .waf-all input { width: 1.05rem; height: 1.05rem; accent-color: var(--cyan); vertical-align: middle; }
+.waf-actions { display: flex; gap: .4rem; flex: none; }
+.waf-more summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
+.waf-bulk { position: sticky; bottom: 1rem; z-index: 4; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; padding: .8rem 1.35rem; background: var(--panel-solid); }
+@media (max-width: 720px) {
+  .waf-rule { flex-wrap: wrap; }
+  .waf-actions { width: 100%; padding-left: 2.1rem; }
+  .waf-ep summary { grid-template-columns: auto minmax(0, 1fr); }
+  .waf-tags { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: no-preference) { .waf-ep[open] > :not(summary) { animation: rise .2s ease-out both; } }
+.waf-enter { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+@media (max-width: 720px) { .tabs { flex-wrap: wrap; } .tabs a { white-space: nowrap; } }

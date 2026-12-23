@@ -55,6 +55,7 @@ func serve(args []string) error {
 	oidcGroups := fs.String("oidc-groups", "", "comma-separated groups that may sign in; required with -oidc-issuer")
 	webProxies := fs.String("web-trusted-proxies", "", "comma-separated IPs or CIDRs of reverse proxies whose X-Forwarded-For is trusted")
 	cfFile := fs.String("cloudflare-file", "", "file with the Cloudflare API token and account id, written from the web interface (default <data>/cloudflare)")
+	wafFile := fs.String("waf-file", "", "file with the address and token of a SelfImprovingWAF, written from the web interface (default <data>/waf.json)")
 	geoFile := fs.String("geoip", "", "MaxMind-format GeoIP database (DB-IP Lite or GeoLite2) for the world map (default <data>/geoip.mmdb)")
 	agentSilent := fs.Duration("agent-silent-after", 15*time.Minute, "alert when a socd-agent has sent nothing for this long (0 turns it off)")
 	mapHome := fs.String("map-home", "59.33,18.07", "latitude,longitude where attack arcs on the world map end")
@@ -207,6 +208,10 @@ func serve(args []string) error {
 		wc.CloudflareFile = *cfFile
 		if wc.CloudflareFile == "" {
 			wc.CloudflareFile = filepath.Join(*dataDir, "cloudflare")
+		}
+		wc.WAFFile = *wafFile
+		if wc.WAFFile == "" {
+			wc.WAFFile = filepath.Join(*dataDir, "waf.json")
 		}
 		if err := startWeb(ctx, *webAddr, wc, *certFile, *keyFile, st, alerts, det, srv, log, start); err != nil {
 			return err
