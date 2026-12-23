@@ -22,10 +22,11 @@
 {{else}}
 {{$app := .App.Name}}
 {{if gt (len .Status.Apps) 1}}
-<nav class="tabs" aria-label="App">{{range .Status.Apps}}<a href="/waf?app={{.Name}}&amp;view={{$.View}}" {{if eq .Name $app}}aria-current="true"{{end}}>{{visible .Name}}</a>{{end}}</nav>
+<nav class="tabs waf-apps" aria-label="App">{{range .Status.Apps}}<a href="/waf?app={{.Name}}&amp;view={{$.View}}" {{if eq .Name $app}}aria-current="true"{{end}}>{{visible .Name}}<small>{{template "wafseen" index $.Seen .Name}}</small></a>{{end}}</nav>
 {{end}}
 <p class="muted small waf-app"><b>{{visible $app}}</b>{{range .App.Domains}} <span class="chip">{{visible .}}</span>{{end}}
   {{if eq .App.ApprovalMode "auto"}}Rules that tighten the protection can activate themselves in this app.{{else}}No rule in this app takes effect until you approve it.{{end}}</p>
+<p class="muted small waf-app">{{with index .Seen $app}}{{if .IsZero}}socd has not received any request to this app from the WAF yet.{{else}}Last request received <b>{{ts .}}</b> ({{ago .}}).{{end}}{{end}}</p>
 <nav class="tabs" aria-label="View">
   <a href="/waf?app={{$app}}" {{if eq .View "decide"}}aria-current="page"{{end}}>To decide <b>{{.CountDecide}}</b></a>
   <a href="/waf?app={{$app}}&amp;view=active" {{if eq .View "active"}}aria-current="page"{{end}}>In use <b>{{.CountActive}}</b></a>
@@ -139,6 +140,8 @@
 {{end}}
 {{end}}
 {{end}}
+
+{{define "wafseen"}}{{if .IsZero}}no requests yet{{else}}{{ago .}}{{end}}{{end}}
 
 {{define "wafdetails"}}
 <details class="waf-more"{{if eq .Kind "unknown_path"}} open{{end}}><summary>Details</summary>

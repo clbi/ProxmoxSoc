@@ -218,6 +218,8 @@ Sidan **WAF** visar vad [SelfImprovingWAF](https://github.com/clbi/SelfImproving
 - **In use** och **Turned down:** övriga regler med historik.
 - **Map:** appens endpoints med fält, trafik och regler.
 
+Under varje app står när socd senast tog emot ett anrop till den från WAF:en, så att det syns att trafiken kommer in. Tiden kommer från WAF:ens syslog till socd, inte från admin-API:t. Med `syslog.access_log: all` i waf.yaml räknas varje anrop, annars bara de som WAF:en reagerat på. Tiden sparas från och med att den här versionen av socd startar och finns kvar efter en omstart.
+
 Under **WAF → Blocked addresses** spärrar du en adress eller ett nät i alla appar på en gång, för en viss tid eller tills du tar bort spärren. På ett larm med en adress finns samma sak som knappar, bredvid förslagen till Cloudflare: en för adressen och, om den är publik, en för nätet runt den (/24 för IPv4, /64 för IPv6). Har larmet dessutom `vhost` och `uri` går det att spärra allt som börjar med sökvägen, till exempel `/.env`, i den app som värdnamnet hör till. Använder besökare redan en adress under sökvägen visar socd vilken, och spärrar först när du bekräftar. Sökvägar kräver en WAF byggd från `b4edce5` eller senare. Även privata adresser går att spärra, till exempel en smittad dator i det egna nätet, men inte adressen du själv surfar från.
 
 Anslut under **WAF → Connection**:

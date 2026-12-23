@@ -51,6 +51,9 @@ func (d *Detector) Insert(ctx context.Context, events []event.Event) error {
 	if err := d.Events.Insert(ctx, events); err != nil {
 		return err
 	}
+	if err := d.Alerts.markWAFRequests(ctx, wafRequests(events)); err != nil {
+		d.Log.Error("store latest waf requests", "err", err)
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var muted map[string]time.Time
