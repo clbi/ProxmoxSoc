@@ -460,7 +460,7 @@ ul.refs li { margin: .2rem 0; }
 .cf-done { color: var(--ok); background: rgba(52, 211, 153, .1); border: 1px solid rgba(52, 211, 153, .3); padding: .6rem .9rem; border-radius: 10px; }
 .cf-history { margin-top: .8rem; }
 button[disabled] { opacity: .45; cursor: not-allowed; filter: none; transform: none; }
-@media (max-width: 720px) { .cf-item { flex-direction: column; align-items: stretch; } }
+@media (max-width: 720px) { .cf-item { flex-direction: column; align-items: stretch; } .cf-item form { white-space: normal; } }
 .settings-form { display: flex; flex-direction: column; gap: .45rem; }
 .settings-form label { font-size: .82rem; color: var(--muted, #94a3b8); margin-top: .4rem; }
 .settings-form .actions { margin-top: .8rem; }

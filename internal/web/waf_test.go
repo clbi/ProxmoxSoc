@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -347,8 +348,10 @@ func TestWAFBlocks(t *testing.T) {
 		t.Errorf("audit = %q", msg)
 	}
 	_, body = e.get(t, c, strings.TrimSuffix(loc, "#waf"))
-	contains(t, body, "The address is blocked.", "4 requests refused", "/waf/blocks/b_1/remove")
-	lacks(t, body, "Block in the WAF")
+	contains(t, body, "Blocked in the WAF.", "4 requests refused", "/waf/blocks/b_1/remove")
+	// The network around it is still there to block.
+	contains(t, body, `value="network"`)
+	lacks(t, body, `value="address"`)
 
 	_, body = e.get(t, c, "/waf/blocks")
 	contains(t, body, "203.0.113.7", "through socd")
@@ -359,6 +362,19 @@ func TestWAFBlocks(t *testing.T) {
 	if _, loc = send("/waf/blocks/b_1/remove", nil); loc != "/waf/blocks?waf=gone" {
 		t.Errorf("remove twice: %s", loc)
 	}
+
+	// The network around the alert's address, which covers the address too.
+	if code, _ := send("/waf/blocks", url.Values{"alert": {"1"}, "scope": {"made-up"}, "hours": {"24"}}); code != http.StatusBadRequest {
+		t.Errorf("unknown scope: %d", code)
+	}
+	send("/waf/blocks", url.Values{"alert": {"1"}, "scope": {"network"}, "hours": {"24"}})
+	if len(f.blocks) != 1 || f.blocks[0].Address() != "203.0.113.0/24" {
+		t.Fatalf("blocks = %+v", f.blocks)
+	}
+	_, body = e.get(t, c, "/alerts/1")
+	contains(t, body, "Blocked through 203.0.113.0/24")
+	lacks(t, body, "Block in the WAF")
+	f.blocks = nil
 
 	// By hand: a network until it is removed.
 	send("/waf/blocks", url.Values{"address": {" 198.51.100.9/24 "}, "reason": {"scans"}, "hours": {"0"}})
@@ -392,6 +408,37 @@ func TestWAFBlocks(t *testing.T) {
 	}
 	if code, _ = e.get(t, c, "/waf/blocks"); code != http.StatusBadGateway {
 		t.Errorf("list with the WAF down: %d", code)
+	}
+}
+
+func TestWAFNotConnectedOnAlert(t *testing.T) {
+	e := setupWAF(t, &fakeWAF{}, false)
+	c := e.login(t)
+	_, body := e.get(t, c, "/alerts/1")
+	contains(t, body, `id="waf"`, "not connected", `href="/settings/waf"`, "disabled>Block in the WAF")
+}
+
+func TestWAFTargets(t *testing.T) {
+	for addr, want := range map[string]string{
+		"203.0.113.7":     "[203.0.113.7 203.0.113.0/24]",
+		"2001:db8:1:2::3": "[2001:db8:1:2::3 2001:db8:1:2::/64]",
+		"192.168.1.9":     "[192.168.1.9]", // not the whole own network
+		"104.16.1.1":      "[104.16.1.1]",  // nor one of Cloudflare's
+		"127.0.0.1":       "[]",
+		"":                "[]",
+	} {
+		got := []string{}
+		for _, tg := range wafTargets(map[string]string{"src_ip": addr}, "10.0.0.5") {
+			got = append(got, tg.Address())
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("%s: %v", addr, got)
+		}
+	}
+	for _, tg := range wafTargets(map[string]string{"src_ip": "203.0.113.7"}, "203.0.113.8") {
+		if (tg.Unsafe != "") != (tg.Scope == "network") {
+			t.Errorf("%s: unsafe = %q", tg.Scope, tg.Unsafe)
+		}
 	}
 }
 

@@ -84,11 +84,7 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 				Title: "Challenge " + addr.String(), Unsafe: unsafe,
 				Detail: "IP Access rule for the whole account: the visitor must pass a Cloudflare challenge. Milder than blocking."},
 		)
-		bits := 24
-		if addr.Is6() {
-			bits = 64
-		}
-		pfx := netip.PrefixFrom(addr, bits).Masked()
+		pfx := Network(addr)
 		rangeUnsafe := unsafe
 		if rangeUnsafe == "" && op.IsValid() && pfx.Contains(op) {
 			rangeUnsafe = "Your own address is in this network."
@@ -105,6 +101,16 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 			Detail:     "WAF custom rule in the zone for " + host + ": every request whose path starts with " + prefix + " is blocked, whoever sends it. The free plan has room for 5 such rules."})
 	}
 	return out
+}
+
+// Network returns the network that is suggested around an address: /24 for
+// IPv4 and /64 for IPv6.
+func Network(a netip.Addr) netip.Prefix {
+	bits := 24
+	if a.Is6() {
+		bits = 64
+	}
+	return netip.PrefixFrom(a.WithZone(""), bits).Masked()
 }
 
 // Blockable reports whether an address is a public one that a Cloudflare

@@ -218,7 +218,7 @@ Sidan **WAF** visar vad [SelfImprovingWAF](https://github.com/clbi/SelfImproving
 - **In use** och **Turned down:** övriga regler med historik.
 - **Map:** appens endpoints med fält, trafik och regler.
 
-Under **WAF → Blocked addresses** spärrar du en adress eller ett nät i alla appar på en gång, för en viss tid eller tills du tar bort spärren. På ett larm med en adress finns samma sak som en knapp. Även privata adresser går att spärra, till exempel en smittad dator i det egna nätet, men inte adressen du själv surfar från.
+Under **WAF → Blocked addresses** spärrar du en adress eller ett nät i alla appar på en gång, för en viss tid eller tills du tar bort spärren. På ett larm med en adress finns samma sak som knappar, bredvid förslagen till Cloudflare: en för adressen och, om den är publik, en för nätet runt den (/24 för IPv4, /64 för IPv6). WAF:en kan inte spärra en sökväg, så det förslaget finns bara för Cloudflare. Även privata adresser går att spärra, till exempel en smittad dator i det egna nätet, men inte adressen du själv surfar från.
 
 Anslut under **WAF → Connection**:
 
