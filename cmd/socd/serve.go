@@ -287,6 +287,16 @@ func startWeb(ctx context.Context, addr string, wc web.Config, certFile, keyFile
 	}
 	log.Info("listening", "transport", "https", "addr", l.Addr(), "passkeys", wc.Origin != "", "oidc", wc.OIDC != nil, "password_login", !wc.DisablePasswordLogin)
 	go func() {
+		start := time.Now()
+		if err := ui.Warm(ctx); err != nil {
+			if ctx.Err() == nil {
+				log.Warn("warm overview", "err", err)
+			}
+			return
+		}
+		log.Info("overview ready", "took", time.Since(start).Round(time.Millisecond))
+	}()
+	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

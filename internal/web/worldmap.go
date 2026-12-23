@@ -107,41 +107,84 @@ func alertAddr(a alert.Stored) string {
 	return ""
 }
 
-// trafficCache keeps the result of scanning the logs for addresses, which
-// reads every event in the range.
+// trafficCache keeps the addresses seen in the logs, per day file and time
+// slot, so that a page view reads only the events added since the last.
 type trafficCache struct {
-	mu      sync.Mutex
-	entries map[string]trafficEntry
+	mu   sync.Mutex
+	days map[string]*trafficDay
 }
 
-type trafficEntry struct {
-	at     time.Time
-	counts addrCounts
+type trafficDay struct {
+	upTo  int64 // highest event id read
+	slots map[int64]addrCounts
 }
 
-const trafficTTL = 2 * time.Minute
+// trafficSlot is the resolution of the cache. Ranges start on a slot.
+const trafficSlot = 5 * time.Minute
 
 func (s *Server) trafficAddrs(ctx context.Context, r mapRange) (addrCounts, error) {
 	now := s.cfg.now()
-	s.traffic.mu.Lock()
-	defer s.traffic.mu.Unlock()
-	if e, ok := s.traffic.entries[r.Key]; ok && now.Sub(e.at) < trafficTTL {
-		return e.counts, nil
-	}
-	counts := addrCounts{}
-	err := s.cfg.Events.EachMessage(ctx, now.Add(-r.D), func(msg string) {
-		for _, ip := range geo.PublicAddrs(msg) {
-			counts[ip]++
-		}
-	})
+	since := now.Add(-r.D)
+	first := since.UnixNano() / trafficSlot.Nanoseconds()
+	sinceDay := since.UTC().Format(time.DateOnly)
+	oldest := now.Add(-mapRanges[len(mapRanges)-1].D).UTC().Format(time.DateOnly)
+	days, err := s.cfg.Events.Days()
 	if err != nil {
 		return nil, err
 	}
-	if s.traffic.entries == nil {
-		s.traffic.entries = map[string]trafficEntry{}
+
+	s.traffic.mu.Lock()
+	defer s.traffic.mu.Unlock()
+	if s.traffic.days == nil {
+		s.traffic.days = map[string]*trafficDay{}
 	}
-	s.traffic.entries[r.Key] = trafficEntry{now, counts}
+	for day := range s.traffic.days {
+		if day < oldest {
+			delete(s.traffic.days, day)
+		}
+	}
+	counts := addrCounts{}
+	for _, day := range days {
+		if day < sinceDay {
+			continue
+		}
+		d := s.traffic.days[day]
+		if d == nil {
+			d = &trafficDay{slots: map[int64]addrCounts{}}
+			s.traffic.days[day] = d
+		}
+		d.upTo, err = s.cfg.Events.NewMessages(ctx, day, d.upTo, func(received time.Time, msg string) {
+			for _, ip := range geo.PublicAddrs(msg) {
+				k := received.UnixNano() / trafficSlot.Nanoseconds()
+				if d.slots[k] == nil {
+					d.slots[k] = addrCounts{}
+				}
+				d.slots[k][ip]++
+			}
+		})
+		if err != nil {
+			return nil, err
+		}
+		for k, slot := range d.slots {
+			if k < first {
+				continue
+			}
+			for ip, n := range slot {
+				counts[ip] += n
+			}
+		}
+	}
 	return counts, nil
+}
+
+// Warm reads the last day's events into the caches behind the overview, so
+// that the first visitor after a start does not wait for it.
+func (s *Server) Warm(ctx context.Context) error {
+	if _, err := s.cfg.Events.Summarize(ctx, s.cfg.now().Add(-24*time.Hour), time.Hour); err != nil {
+		return err
+	}
+	_, err := s.trafficAddrs(ctx, findRange("24h"))
+	return err
 }
 
 func flag(code string) string {

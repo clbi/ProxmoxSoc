@@ -54,6 +54,8 @@ type Store struct {
 
 	mu  sync.Mutex
 	dbs map[string]*sql.DB // by day
+
+	counts counts // for Summarize
 }
 
 // Open opens (and creates) a store in dir.
@@ -61,7 +63,8 @@ func Open(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir, dbs: map[string]*sql.DB{}}, nil
+	return &Store{dir: dir, dbs: map[string]*sql.DB{},
+		counts: counts{days: map[string]*dayCounts{}}}, nil
 }
 
 // Close closes all open databases.
