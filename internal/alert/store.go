@@ -66,6 +66,10 @@ CREATE TABLE IF NOT EXISTS muted (
 	rule_id TEXT PRIMARY KEY,
 	until   INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS waf_seen (
+	app  TEXT PRIMARY KEY,
+	last INTEGER NOT NULL
+);
 `
 
 // Status of an alert.

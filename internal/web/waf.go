@@ -311,6 +311,12 @@ func (s *Server) wafPage(w http.ResponseWriter, r *http.Request) {
 		app = st.Apps[i]
 	}
 	data["App"] = app
+	seen, err := s.cfg.Alerts.WAFRequests(ctx)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	data["Seen"] = seen
 	list, err := api.Rules(ctx, app.Name)
 	if err != nil {
 		unavailable(err)

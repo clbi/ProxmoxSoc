@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/clbi/proxmoxsoc/internal/alert"
+	"github.com/clbi/proxmoxsoc/internal/event"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/waf"
 )
@@ -176,6 +177,23 @@ func TestWAFPages(t *testing.T) {
 	if code != http.StatusBadGateway {
 		t.Errorf("WAF down: %d", code)
 	}
+}
+
+func TestWAFLastRequest(t *testing.T) {
+	e := setupWAF(t, &fakeWAF{}, true)
+	c := e.login(t)
+	_, body := e.get(t, c, "/waf")
+	contains(t, body, "blog<small>no requests yet</small>", "has not received any request to this app")
+
+	at := time.Now().Add(-5 * time.Minute)
+	d := &alert.Detector{Events: e.events, Alerts: e.alerts, Log: e.srv.cfg.Log}
+	if err := d.Insert(context.Background(), []event.Event{{App: "waf", Received: at, Timestamp: at,
+		Message: `{"event":"request","app":"shop","status":200}`}}); err != nil {
+		t.Fatal(err)
+	}
+	_, body = e.get(t, c, "/waf")
+	contains(t, body, "shop<small>5 min ago</small>", "blog<small>no requests yet</small>",
+		"Last request received <b>"+at.Local().Format("2006-01-02 15:04:05")+"</b> (5 min ago)")
 }
 
 func TestWAFDecide(t *testing.T) {
