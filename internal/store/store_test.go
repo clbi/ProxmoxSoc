@@ -157,3 +157,54 @@ func TestSummarize(t *testing.T) {
 		t.Errorf("buckets: %d buckets, %d events", len(sum.Buckets), n)
 	}
 }
+
+// Summaries and message scans pick up only what was added since the last
+// call, so repeated calls must neither miss nor double count.
+func TestIncremental(t *testing.T) {
+	ctx := context.Background()
+	st, _ := Open(t.TempDir())
+	defer st.Close()
+	now := time.Now()
+	since := now.Add(-24 * time.Hour)
+	day := now.UTC().Format(dayLayout)
+	var upTo, total int64
+	seen := 0
+	// More than one chunk first, then small additions, then none.
+	for _, n := range []int{scanChunk + 5, 3, 0} {
+		evs := make([]event.Event, n)
+		for i := range evs {
+			evs[i] = ev("pve", "sshd", "x", now)
+		}
+		if err := st.Insert(ctx, evs); err != nil {
+			t.Fatal(err)
+		}
+		total += int64(n)
+
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err := st.Summarize(cancelled, since, time.Hour); err == nil {
+			t.Error("no error from a cancelled summary")
+		}
+		for range 2 {
+			sum, err := st.Summarize(ctx, since, time.Hour)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sum.Total != total || sum.Sources[0].Count != total {
+				t.Errorf("total = %d, want %d", sum.Total, total)
+			}
+		}
+		var err error
+		if upTo, err = st.NewMessages(ctx, day, upTo, func(time.Time, string) { seen++ }); err != nil {
+			t.Fatal(err)
+		}
+		if int64(seen) != total || upTo != total {
+			t.Errorf("saw %d messages up to %d, want %d", seen, upTo, total)
+		}
+	}
+	// Events that have left the window are no longer counted.
+	sum, err := st.Summarize(ctx, now.Add(10*time.Minute), time.Hour)
+	if err != nil || sum.Total != 0 {
+		t.Errorf("total = %d, %v, want 0", sum.Total, err)
+	}
+}
