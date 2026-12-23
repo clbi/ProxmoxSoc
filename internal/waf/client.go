@@ -60,6 +60,17 @@ type Status struct {
 	Version   string    `json:"version"`
 	StartedAt time.Time `json:"started_at"`
 	Apps      []App     `json:"apps"`
+	// Client is whose token was used. Older WAFs leave it out.
+	Client *Caller `json:"client"`
+}
+
+// ReadOnly reports whether the token is known not to allow decisions.
+func (s Status) ReadOnly() bool { return s.Client != nil && s.Client.Access == "read" }
+
+// Caller is a client of the admin API.
+type Caller struct {
+	Name   string `json:"name"`
+	Access string `json:"access"` // read, operate or full
 }
 
 // App is one protected application.

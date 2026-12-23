@@ -284,7 +284,7 @@ func (s *Server) wafPage(w http.ResponseWriter, r *http.Request) {
 		unavailable(err)
 		return
 	}
-	data["Status"] = st
+	data["Status"], data["ReadOnly"] = st, st.ReadOnly()
 	if len(st.Apps) == 0 {
 		s.render(w, "waf", data)
 		return

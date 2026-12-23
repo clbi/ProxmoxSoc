@@ -21,6 +21,7 @@ type fakeWAF struct {
 	rules    []waf.Rule
 	configs  []waf.Config
 	down     error
+	client   *waf.Caller
 	refuse   error
 	approve  bool
 	actor    string
@@ -29,7 +30,7 @@ type fakeWAF struct {
 }
 
 func (f *fakeWAF) Status(context.Context) (waf.Status, error) {
-	return waf.Status{Version: "1.0", Apps: []waf.App{{Name: "shop", ApprovalMode: "approve"}, {Name: "blog"}}}, f.down
+	return waf.Status{Version: "1.0", Client: f.client, Apps: []waf.App{{Name: "shop", ApprovalMode: "approve"}, {Name: "blog"}}}, f.down
 }
 
 func (f *fakeWAF) Map(context.Context, string) (waf.Map, error) {
@@ -116,6 +117,15 @@ func TestWAFPages(t *testing.T) {
 		`&lt;script&gt;\u{202E}`, "lets more through", "At most 9000.", "At most 10.", `value="reject:5:r_loose"`)
 	// A change that lets more through cannot be ticked, only decided alone.
 	lacks(t, body, `value="5:r_loose"`, "A rule in force.", "\u202e", "/<script>", wafToken)
+
+	lacks(t, body, " disabled", "may only read") // access is unknown
+
+	f.client = &waf.Caller{Name: "soc", Access: "read"}
+	_, body = e.get(t, c, "/waf")
+	contains(t, body, "token may only read", `value="approve:3:r_new" disabled`, `value="approve" disabled`)
+	f.client.Access = "operate"
+	_, body = e.get(t, c, "/waf")
+	lacks(t, body, " disabled", "may only read")
 
 	_, body = e.get(t, c, "/waf?app=shop&view=active")
 	contains(t, body, "A rule in force.", "At most 10.", "change to decide")

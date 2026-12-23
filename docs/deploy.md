@@ -222,7 +222,7 @@ Anslut under **WAF → Connection**:
 
 WAF:en måste vara byggd från commit `7c28932` (2026-12-23) eller senare. Äldre versioner avvisar beslut där socd anger vem som är inloggad.
 
-1. Skapa en token och ett certifikat i WAF:en enligt [Connect another system](https://github.com/clbi/SelfImprovingWAF/blob/main/docs/admin-api.md#connect-another-system), med `access: operate` för socd. Med `read` går det att titta men inte att besluta.
+1. Skapa en token och ett certifikat i WAF:en enligt [Connect another system](https://github.com/clbi/SelfImprovingWAF/blob/main/docs/admin-api.md#connect-another-system), med `access: operate` för socd. Med `read` går det att titta men inte att besluta, och då säger sidan till (WAF:er från `2a57023` eller senare).
 2. Släpp bara fram socd till WAF:ens admin-port.
 3. Klistra in adressen, token och `admin-cert.pem` och klicka **Test and save**. socd provar anslutningen innan den sparas.
 

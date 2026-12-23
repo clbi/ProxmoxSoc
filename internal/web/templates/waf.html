@@ -29,6 +29,7 @@
   <a href="/waf?app={{$app}}&amp;view=past" {{if eq .View "past"}}aria-current="page"{{end}}>Turned down <b>{{.CountPast}}</b></a>
   <a href="/waf?app={{$app}}&amp;view=map" {{if eq .View "map"}}aria-current="page"{{end}}>Map</a>
 </nav>
+{{if .ReadOnly}}<p class="warn" role="status">socd's token may only read, so you cannot approve or reject here. Give {{with .Status.Client.Name}}the client <code>{{visible .}}</code>{{else}}socd's client{{end}} <code>access: operate</code> in waf.yaml and reload the WAF.</p>{{end}}
 {{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
 
@@ -100,8 +101,8 @@
         {{template "wafdetails" .}}
       </div>
       <div class="waf-actions">
-        <button class="sm primary" name="one" value="approve:{{.Key}}">{{if .Pending}}Approve change{{else}}Approve{{end}}</button>
-        <button class="sm" name="one" value="reject:{{.Key}}">{{if .Pending}}Reject change{{else}}Reject{{end}}</button>
+        <button class="sm primary" name="one" value="approve:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Approve change{{else}}Approve{{end}}</button>
+        <button class="sm" name="one" value="reject:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Reject change{{else}}Reject{{end}}</button>
       </div>
     </article>
     {{end}}
@@ -109,8 +110,8 @@
   {{end}}
   <div class="card waf-bulk">
     <span class="muted">Selected rules</span>
-    <button class="primary" name="action" value="approve">Approve selected</button>
-    <button name="action" value="reject">Reject selected</button>
+    <button class="primary" name="action" value="approve"{{if .ReadOnly}} disabled{{end}}>Approve selected</button>
+    <button name="action" value="reject"{{if .ReadOnly}} disabled{{end}}>Reject selected</button>
   </div>
 </form>
 <script src="/static/waf.js" defer></script>
