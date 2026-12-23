@@ -201,6 +201,7 @@ const (
 	CodeHostNotAllowed     = "host_not_allowed"
 	CodeInvalidBody        = "invalid_body"
 	CodeTrustedProxy       = "trusted_proxy"
+	CodePathInUse          = "path_in_use"
 )
 
 // APIError is an error that the WAF answered with.
@@ -385,19 +386,27 @@ func (c *Client) Decide(ctx context.Context, app string, approve bool, actor str
 	return res.Items, nil
 }
 
-// Block is an address or a network that the WAF refuses, in all apps.
+// Block is an address or a network that the WAF refuses in all apps, or the
+// start of a path that it refuses in one app or all.
 type Block struct {
-	ID        string       `json:"id"`
-	Network   netip.Prefix `json:"network"`
-	Reason    string       `json:"reason"`
-	CreatedAt time.Time    `json:"created_at"`
-	CreatedBy string       `json:"created_by"` // the client whose token was used
-	ExpiresAt time.Time    `json:"expires_at"` // zero: until it is removed
-	Refused   int64        `json:"refused"`    // requests since the WAF started
+	ID string `json:"id"`
+	// Either Network or PathPrefix is set.
+	Network    netip.Prefix `json:"network"`
+	PathPrefix string       `json:"path_prefix"` // in lower case
+	App        string       `json:"app"`         // only with PathPrefix; empty for all apps
+	Reason     string       `json:"reason"`
+	CreatedAt  time.Time    `json:"created_at"`
+	CreatedBy  string       `json:"created_by"` // the client whose token was used
+	ExpiresAt  time.Time    `json:"expires_at"` // zero: until it is removed
+	Refused    int64        `json:"refused"`    // requests since the WAF started
 }
 
-// Address is the network, or only the address if it is a single one.
-func (b Block) Address() string {
+// Target is what is blocked: a path, a network, or only the address if it is
+// a single one.
+func (b Block) Target() string {
+	if b.PathPrefix != "" {
+		return b.PathPrefix
+	}
 	if b.Network.IsSingleIP() {
 		return b.Network.Addr().String()
 	}
@@ -428,12 +437,33 @@ func (c *Client) Blocks(ctx context.Context) ([]Block, error) {
 // maxReason is the longest reason, in bytes, that the API takes.
 const maxReason = 500
 
-// Block refuses network in all apps until expires, or until it is removed if
-// expires is zero. Blocking it again replaces the reason and the end.
-func (c *Client) Block(ctx context.Context, network netip.Prefix, reason string, expires time.Time) (Block, error) {
-	body := map[string]any{"address": network.String(), "reason": clean(reason, maxReason)}
-	if !expires.IsZero() {
-		body["expires_at"] = expires.UTC()
+// BlockRequest is what to block. Either Network or PathPrefix is set.
+type BlockRequest struct {
+	Network    netip.Prefix
+	PathPrefix string
+	App        string // only with PathPrefix; empty for all apps
+	Force      bool   // block a path even if visitors use it
+	Reason     string
+	ExpiresAt  time.Time // zero: until it is removed
+}
+
+// Block adds a block. Blocking the same thing again replaces the reason and
+// the end.
+func (c *Client) Block(ctx context.Context, r BlockRequest) (Block, error) {
+	body := map[string]any{"reason": clean(r.Reason, maxReason)}
+	if r.PathPrefix != "" {
+		body["path_prefix"] = r.PathPrefix
+		if r.App != "" {
+			body["app"] = r.App
+		}
+		if r.Force {
+			body["force"] = true
+		}
+	} else {
+		body["address"] = r.Network.String()
+	}
+	if !r.ExpiresAt.IsZero() {
+		body["expires_at"] = r.ExpiresAt.UTC()
 	}
 	var b Block
 	err := c.do(ctx, http.MethodPost, "/v1/blocks", body, &b)

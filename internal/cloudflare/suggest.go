@@ -94,7 +94,7 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 			Detail: "IP Access rule for the whole account covering the whole network. Hits more than the attacker; use it when the attack comes from several neighbouring addresses."})
 	}
 
-	if host, prefix, ok := probedPath(fields); ok {
+	if host, prefix, ok := ProbedPath(fields); ok {
 		out = append(out, Suggestion{Key: "path-block", Kind: KindCustomRule, Host: host, Action: "block",
 			Expression: fmt.Sprintf(`starts_with(lower(http.request.uri.path), %s)`, quote(strings.ToLower(prefix))),
 			Title:      "Block " + prefix + " in the zone",
@@ -157,7 +157,9 @@ var pathPrefix = regexp.MustCompile(`^/[A-Za-z0-9._-]{2,64}`)
 // hostName is a DNS name with at least one dot.
 var hostName = regexp.MustCompile(`^(?i)[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 
-func probedPath(fields map[string]string) (host, prefix string, ok bool) {
+// ProbedPath returns the host name in an alert and the first part of the path
+// that was asked for, such as /.env.
+func ProbedPath(fields map[string]string) (host, prefix string, ok bool) {
 	host = strings.ToLower(strings.TrimSpace(first(fields, "vhost", "cs-host")))
 	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host[i:], "]") {
 		host = host[:i]

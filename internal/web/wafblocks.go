@@ -52,44 +52,58 @@ func unsafeBlock(network netip.Prefix, operator string) string {
 
 // wafAlert is what the alert page shows about the WAF.
 type wafAlert struct {
-	Enabled bool
-	Targets []wafTarget
-	Done    string
-	Problem string
+	Enabled     bool
+	Unavailable bool // the WAF does not answer, so nothing can be blocked
+	Targets     []wafTarget
+	Done        string
+	Problem     string
 }
 
-// wafTarget is something in an alert that the WAF can block.
+// wafTarget is something in an alert that the WAF can block: a network or a
+// path.
 type wafTarget struct {
-	Scope   string // names the target in the form: address or network
-	Title   string
-	Detail  string
-	Network netip.Prefix
-	Block   *waf.Block // set while the whole target is blocked
-	Unsafe  string
+	waf.BlockRequest
+	Scope  string // names the target in the form: address, network or path
+	Title  string
+	Detail string
+	Block  *waf.Block // set while the whole target is blocked
+	Unsafe string
+	InUse  *pathInUse // set when the operator has to confirm
 }
 
-// Address is the target the way waf.Block.Address writes it.
-func (t wafTarget) Address() string { return waf.Block{Network: t.Network}.Address() }
+// pathInUse is the WAF's answer that visitors use a path, and for how long the
+// operator wanted to block it.
+type pathInUse struct {
+	Message string
+	Hours   int
+}
 
-// wafTargets returns what the WAF can block because of an alert: the address,
-// and the network around it if it is a public one. Private addresses are
-// included: an infected computer in the own network is also worth keeping away
-// from the apps, but not everything else in that network.
-func wafTargets(fields map[string]string, operator string) []wafTarget {
+// Target is the target the way waf.Block.Target writes it.
+func (t wafTarget) Target() string {
+	return waf.Block{Network: t.Network, PathPrefix: t.PathPrefix}.Target()
+}
+
+// wafAddressTargets returns the address in an alert, and the network around it
+// if it is a public one. Private addresses are included: an infected computer
+// in the own network is also worth keeping away from the apps, but not
+// everything else in that network.
+func wafAddressTargets(fields map[string]string, operator string) []wafTarget {
 	addr, ok := cloudflare.Address(fields)
 	if !ok || addr.IsLoopback() || addr.IsUnspecified() {
 		return nil
 	}
 	addr = addr.WithZone("")
 	targets := []wafTarget{{
-		Scope: "address", Network: netip.PrefixFrom(addr, addr.BitLen()), Title: "Block " + addr.String(),
-		Detail: "Refuse every request from the address, in all apps behind the WAF.",
+		Scope: "address", Title: "Block " + addr.String(),
+		Detail:       "Refuse every request from the address, in all apps behind the WAF.",
+		BlockRequest: waf.BlockRequest{Network: netip.PrefixFrom(addr, addr.BitLen())},
 	}}
 	if cloudflare.Blockable(addr) {
 		network := cloudflare.Network(addr)
 		targets = append(targets, wafTarget{
-			Scope: "network", Network: network, Title: "Block the network " + network.String(),
-			Detail: "Refuse every request from the whole network, in all apps behind the WAF. Hits more than the attacker; use it when the attack comes from several neighbouring addresses.",
+			Scope: "network", Title: "Block the network " + network.String(),
+			Detail:       "Refuse every request from the whole network, in all apps behind the WAF. Hits more than the attacker; use it when the attack comes from several neighbouring addresses.",
+			BlockRequest: waf.BlockRequest{Network: network},
 		})
 	}
 	for i := range targets {
@@ -98,11 +112,50 @@ func wafTargets(fields map[string]string, operator string) []wafTarget {
 	return targets
 }
 
-// covering returns the narrowest block that covers the whole network, or nil.
-func covering(blocks []waf.Block, network netip.Prefix) *waf.Block {
+// minPathPrefix is how many characters besides / the WAF asks for.
+const minPathPrefix = 3
+
+// wafPath returns the host name and the start of the path in an alert, if the
+// WAF could block it.
+func wafPath(fields map[string]string) (host, prefix string, ok bool) {
+	host, prefix, ok = cloudflare.ProbedPath(fields)
+	return host, strings.ToLower(prefix), ok && len(prefix) > minPathPrefix
+}
+
+// wafPathTarget blocks a path in one app. app is empty if it is not known.
+func wafPathTarget(host, prefix, app string) wafTarget {
+	return wafTarget{
+		Scope: "path", Title: "Block " + prefix + " in " + cmp.Or(app, "the app"),
+		Detail:       "Refuse every request to " + host + " and the app's other names whose path starts with " + prefix + ", whoever sends it.",
+		BlockRequest: waf.BlockRequest{PathPrefix: prefix, App: app},
+	}
+}
+
+// appFor returns the app that the WAF sends a host name to, or nothing. An
+// exact name wins over *.example.com, which stands for one label.
+func appFor(apps []waf.App, host string) string {
+	_, parent, _ := strings.Cut(host, ".")
+	for _, name := range []string{host, "*." + parent} {
+		for _, a := range apps {
+			if slices.Contains(a.Domains, name) {
+				return a.Name
+			}
+		}
+	}
+	return ""
+}
+
+// covering returns the block that covers most narrowly all of what r would
+// block, or nil.
+func covering(blocks []waf.Block, r waf.BlockRequest) *waf.Block {
 	var found *waf.Block
 	for i, b := range blocks {
-		if b.Network.Bits() <= network.Bits() && b.Network.Contains(network.Addr()) &&
+		if r.PathPrefix != "" {
+			if b.PathPrefix != "" && strings.HasPrefix(r.PathPrefix, b.PathPrefix) && (b.App == "" || b.App == r.App) &&
+				(found == nil || len(b.PathPrefix) > len(found.PathPrefix)) {
+				found = &blocks[i]
+			}
+		} else if b.PathPrefix == "" && b.Network.Bits() <= r.Network.Bits() && b.Network.Contains(r.Network.Addr()) &&
 			(found == nil || b.Network.Bits() > found.Network.Bits()) {
 			found = &blocks[i]
 		}
@@ -112,29 +165,72 @@ func covering(blocks []waf.Block, network netip.Prefix) *waf.Block {
 
 // wafAlertData returns nil if there is nothing in the alert to block.
 func (s *Server) wafAlertData(r *http.Request, a alert.Stored) *wafAlert {
-	targets := wafTargets(a.Fields, s.clientIP(r))
-	if targets == nil {
-		return nil
-	}
 	api, _ := s.wafConn()
-	d := &wafAlert{Enabled: api != nil, Targets: targets}
+	d := &wafAlert{Enabled: api != nil, Targets: wafAddressTargets(a.Fields, s.clientIP(r))}
+	host, prefix, hasPath := wafPath(a.Fields)
 	if api == nil {
+		if hasPath {
+			d.Targets = append(d.Targets, wafPathTarget(host, prefix, ""))
+		}
+		if d.Targets == nil {
+			return nil
+		}
 		return d
+	}
+	if d.Targets == nil && !hasPath {
+		return nil
 	}
 	d.Done, d.Problem = blockNotice(r.URL.Query())
 	// The alert must show even if the WAF does not answer.
 	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
 	defer cancel()
 	blocks, err := api.Blocks(ctx)
+	if err == nil && hasPath {
+		var st waf.Status
+		if st, err = api.Status(ctx); err == nil {
+			if app := appFor(st.Apps, host); app != "" {
+				d.Targets = append(d.Targets, wafPathTarget(host, prefix, app))
+			} else if d.Targets == nil {
+				return nil // the host is not behind the WAF
+			}
+		}
+	}
 	if err != nil {
 		s.cfg.Log.Warn("waf", "err", err)
-		d.Problem = waf.Explain(err)
+		d.Problem, d.Unavailable = waf.Explain(err), true
 		return d
 	}
 	for i := range d.Targets {
-		d.Targets[i].Block = covering(blocks, d.Targets[i].Network)
+		d.Targets[i].Block = covering(blocks, d.Targets[i].BlockRequest)
 	}
 	return d
+}
+
+// wafAlertTarget finds what the form on an alert asks to block. The target
+// itself comes from the stored alert. It returns nil if the alert has none.
+func (s *Server) wafAlertTarget(ctx context.Context, api WAFAPI, a alert.Stored, scope, operator string) (*wafTarget, error) {
+	if scope == "path" {
+		host, prefix, ok := wafPath(a.Fields)
+		if !ok {
+			return nil, nil
+		}
+		st, err := api.Status(ctx)
+		if err != nil {
+			return nil, err
+		}
+		app := appFor(st.Apps, host)
+		if app == "" {
+			return nil, nil
+		}
+		t := wafPathTarget(host, prefix, app)
+		return &t, nil
+	}
+	for _, t := range wafAddressTargets(a.Fields, operator) {
+		if t.Scope == scope {
+			return &t, nil
+		}
+	}
+	return nil, nil
 }
 
 // blockNotice turns the result in the address into text that is made here.
@@ -148,6 +244,10 @@ func blockNotice(q url.Values) (done, problem string) {
 		done = "The block was already gone."
 	case "refused":
 		problem = "The WAF refused, and nothing was changed. See socd's log."
+	case "failed":
+		problem = "Nothing was changed, because the WAF did not answer as it should. Try again."
+	case "nopaths":
+		problem = "Nothing was changed. The WAF is probably too old to block paths: build it from commit b4edce5 or later."
 	case "unknown":
 		problem = "The WAF did not confirm the change, so it may or may not have been made. The page shows how it is now."
 	case "access":
@@ -205,8 +305,15 @@ func blockReturn(r *http.Request, result string) string {
 	return "/waf/blocks?waf=" + result
 }
 
-// wafBlock blocks the address in the form, or the one in the alert that the
-// form names.
+// describeBlock is for the log: what kind of target it is, and which.
+func describeBlock(network netip.Prefix, path, app string) (kind, target string) {
+	if path == "" {
+		return "address", network.String()
+	}
+	return "path", path + " in " + cmp.Or(app, "all apps")
+}
+
+// wafBlock blocks the address in the form, or what the form names in an alert.
 func (s *Server) wafBlock(w http.ResponseWriter, r *http.Request) {
 	api, _ := s.wafConn()
 	if api == nil {
@@ -218,64 +325,81 @@ func (s *Server) wafBlock(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad period", http.StatusBadRequest)
 		return
 	}
-	target, reason := r.PostFormValue("address"), strings.TrimSpace(r.PostFormValue("reason"))
+	ip := s.clientIP(r)
+	who, _ := s.auth.session(r, s.cfg.now())
+	// Followed to its end even if the browser goes away, so that the log says
+	// what happened.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+	defer cancel()
+
+	var req waf.BlockRequest
+	var from alert.Stored
 	fromAlert := r.PostFormValue("alert") != ""
 	if fromAlert {
-		// The address comes from the stored alert. The form only says whether
-		// it is the address or the network around it.
 		id, err := strconv.ParseInt(r.PostFormValue("alert"), 10, 64)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		a, err := s.cfg.Alerts.Get(r.Context(), id)
-		if err != nil {
+		if from, err = s.cfg.Alerts.Get(ctx, id); err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		scope := cmp.Or(r.PostFormValue("scope"), "address")
-		targets := wafTargets(a.Fields, s.clientIP(r))
-		i := slices.IndexFunc(targets, func(t wafTarget) bool { return t.Scope == scope })
-		if i < 0 {
-			http.Error(w, "the alert has no such address to block", http.StatusBadRequest)
+		t, err := s.wafAlertTarget(ctx, api, from, cmp.Or(r.PostFormValue("scope"), "address"), ip)
+		switch {
+		case err != nil:
+			s.cfg.Log.Warn("waf", "err", err)
+			http.Redirect(w, r, blockReturn(r, "failed"), http.StatusSeeOther)
+			return
+		case t == nil:
+			http.Error(w, "the alert has nothing like that to block in the WAF", http.StatusBadRequest)
+			return
+		case t.Unsafe != "":
+			http.Error(w, t.Unsafe, http.StatusConflict)
 			return
 		}
-		target, reason = targets[i].Network.String(), fmt.Sprintf("socd alert #%d: %s", id, a.Title)
-	}
-	ip := s.clientIP(r)
-	who, _ := s.auth.session(r, s.cfg.now())
-	network, ok := parseBlockTarget(target)
-	problem := "Write an IP address, or a network such as 203.0.113.0/24."
-	if ok {
-		problem = unsafeBlock(network, ip)
-	}
-	if problem != "" {
-		if fromAlert {
-			http.Error(w, problem, http.StatusConflict)
+		req = t.BlockRequest
+		req.Force = t.Scope == "path" && r.PostFormValue("force") == "1"
+		req.Reason = fmt.Sprintf("socd alert #%d: %s", id, from.Title)
+	} else {
+		target := r.PostFormValue("address")
+		req.Reason = strings.TrimSpace(r.PostFormValue("reason"))
+		var ok bool
+		problem := "Write an IP address, or a network such as 203.0.113.0/24."
+		if req.Network, ok = parseBlockTarget(target); ok {
+			problem = unsafeBlock(req.Network, ip)
+		}
+		if problem != "" {
+			s.renderWAFBlocks(w, r, http.StatusBadRequest, map[string]any{"Problem": "Not blocked. " + problem, "FormAddress": target, "FormReason": req.Reason})
 			return
 		}
-		s.renderWAFBlocks(w, r, http.StatusBadRequest, map[string]any{"Problem": "Not blocked. " + problem, "FormAddress": target, "FormReason": reason})
-		return
 	}
 	if who != "" {
-		reason = strings.TrimSpace(reason + " (" + who + ")")
+		req.Reason = strings.TrimSpace(req.Reason + " (" + who + ")")
 	}
-	var expires time.Time
 	if hours > 0 {
-		expires = s.cfg.now().Add(time.Duration(hours) * time.Hour)
+		req.ExpiresAt = s.cfg.now().Add(time.Duration(hours) * time.Hour)
 	}
-	// Followed to its end even if the browser goes away, so that the log says
-	// what happened.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
-	defer cancel()
-	if _, err := api.Block(ctx, network, reason, expires); err != nil {
-		s.cfg.Log.Error("waf block", "address", network, "err", err)
-		s.auditMessage(ip, fmt.Sprintf("waf block failed: %s from %s: %v", network, ip, err))
-		http.Redirect(w, r, blockReturn(r, blockFailure(err)), http.StatusSeeOther)
+	kind, target := describeBlock(req.Network, req.PathPrefix, req.App)
+	if _, err := api.Block(ctx, req); err != nil {
+		var refused *waf.APIError
+		if fromAlert && errors.As(err, &refused) && refused.Code == waf.CodePathInUse {
+			// Shown at once and not after a redirect, since the question names
+			// what the visitors use.
+			s.renderAlert(w, r, http.StatusConflict, from, &pathInUse{Message: refused.Message, Hours: hours})
+			return
+		}
+		s.cfg.Log.Error("waf block", kind, target, "err", err)
+		s.auditMessage(ip, fmt.Sprintf("waf block failed: %s from %s: %v", target, ip, err))
+		result := blockFailure(err)
+		if req.PathPrefix != "" && errors.As(err, &refused) && refused.Code == waf.CodeInvalidBody {
+			result = "nopaths"
+		}
+		http.Redirect(w, r, blockReturn(r, result), http.StatusSeeOther)
 		return
 	}
-	s.cfg.Log.Info("waf address blocked", "address", network, "hours", hours, "remote", ip, "who", who)
-	s.auditMessage(ip, fmt.Sprintf("waf address blocked: %s for %d hours (0 is until removed) from %s by %q: %q", network, hours, ip, who, truncate(reason, 300)))
+	s.cfg.Log.Info("waf "+kind+" blocked", kind, target, "hours", hours, "force", req.Force, "remote", ip, "who", who)
+	s.auditMessage(ip, fmt.Sprintf("waf %s blocked: %s for %d hours (0 is until removed) from %s by %q: %q", kind, target, hours, ip, who, truncate(req.Reason, 300)))
 	http.Redirect(w, r, blockReturn(r, "blocked"), http.StatusSeeOther)
 }
 
@@ -303,7 +427,8 @@ func (s *Server) wafUnblock(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, blockReturn(r, result), http.StatusSeeOther)
 		return
 	}
-	s.cfg.Log.Info("waf address unblocked", "address", b.Network, "remote", ip, "who", who)
-	s.auditMessage(ip, fmt.Sprintf("waf address unblocked: %s from %s by %q", b.Network, ip, who))
+	kind, target := describeBlock(b.Network, b.PathPrefix, b.App)
+	s.cfg.Log.Info("waf "+kind+" unblocked", kind, target, "remote", ip, "who", who)
+	s.auditMessage(ip, fmt.Sprintf("waf %s unblocked: %s from %s by %q", kind, target, ip, who))
 	http.Redirect(w, r, blockReturn(r, "removed"), http.StatusSeeOther)
 }

@@ -2,8 +2,8 @@
 <a class="back" href="/waf">← WAF</a>
 <div class="page-head">
   <div>
-    <h1>Blocked addresses</h1>
-    <p class="muted">The WAF refuses every request from these addresses, in all apps.</p>
+    <h1>Blocked addresses and paths</h1>
+    <p class="muted">The WAF refuses every request from these addresses, in all apps, and to paths that start like these. Paths are blocked from an alert.</p>
   </div>
 </div>
 {{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
@@ -23,9 +23,9 @@
 {{if .Blocks}}
 <section class="card table-card">
   <table>
-    <thead><tr><th>Address</th><th>Reason</th><th>Blocked</th><th>Until</th><th class="num">Refused</th><th></th></tr></thead>
+    <thead><tr><th>Address or path</th><th>Reason</th><th>Blocked</th><th>Until</th><th class="num">Refused</th><th></th></tr></thead>
     <tbody>{{range .Blocks}}<tr>
-      <td><code>{{.Address}}</code></td>
+      <td><code>{{visible .Target}}</code>{{if .PathPrefix}}<div class="small muted">in {{with .App}}{{.}}{{else}}all apps{{end}}</div>{{end}}</td>
       <td class="waf-reason">{{visible .Reason}}</td>
       <td class="nowrap muted">{{ts .CreatedAt}}<div class="small">through {{visible .CreatedBy}}</div></td>
       <td class="nowrap">{{if .ExpiresAt.IsZero}}it is removed{{else}}{{ts .ExpiresAt}}{{end}}</td>
@@ -34,6 +34,6 @@
     </tr>{{end}}</tbody>
   </table>
 </section>
-{{else if not .Unavailable}}<div class="card empty">No addresses are blocked.</div>{{end}}
+{{else if not .Unavailable}}<div class="card empty">Nothing is blocked.</div>{{end}}
 {{end}}
 {{end}}

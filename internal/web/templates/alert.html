@@ -40,7 +40,7 @@
 
 {{with .WAF}}
 <section class="card cf" id="waf">
-  <div class="card-head"><h2>WAF</h2>{{if .Enabled}}<a class="muted small" href="/waf/blocks">Blocked addresses</a>{{else}}<span class="muted">not connected</span>{{end}}</div>
+  <div class="card-head"><h2>WAF</h2>{{if .Enabled}}<a class="muted small" href="/waf/blocks">Everything blocked</a>{{else}}<span class="muted">not connected</span>{{end}}</div>
   {{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
   {{with .Problem}}<p class="error" role="alert">{{visible .}}</p>{{end}}
   {{if not .Enabled}}<p class="muted">Connect SelfImprovingWAF under <a href="/settings/waf">WAF</a> to block from here.</p>{{end}}
@@ -49,21 +49,28 @@
     <li class="cf-item">
       <div class="cf-text">
         <b>{{.Title}}</b>
-        {{if .Block}}<span class="muted">{{if ne .Block.Address .Address}}Blocked through {{.Block.Address}}{{else}}Blocked{{end}} in all apps {{if .Block.ExpiresAt.IsZero}}until it is removed{{else}}until {{ts .Block.ExpiresAt}}{{end}}. {{.Block.Refused}} {{plural .Block.Refused "request" "requests"}} refused.</span>
+        {{if .Block}}<span class="muted">{{if ne .Block.Target .Target}}Blocked through {{.Block.Target}}{{else}}Blocked{{end}} in {{with .Block.App}}{{.}}{{else}}all apps{{end}} {{if .Block.ExpiresAt.IsZero}}until it is removed{{else}}until {{ts .Block.ExpiresAt}}{{end}}. {{.Block.Refused}} {{plural .Block.Refused "request" "requests"}} refused.</span>
         {{else}}<span class="muted">{{.Detail}}</span>{{end}}
         {{with .Unsafe}}<span class="warn">{{.}}</span>{{end}}
+        {{with .InUse}}<span class="warn" role="alert">Not blocked yet, since visitors use it. The WAF says: {{visible .Message}}</span>{{end}}
       </div>
       {{if .Block}}
       <form method="post" action="/waf/blocks/{{.Block.ID}}/remove" class="inline">
         <input type="hidden" name="alert" value="{{$.Alert.ID}}">
         <span class="status-tag st-on">blocked</span> <button>Remove</button>
       </form>
-      {{else if not $.WAF.Problem}}
+      {{else if not $.WAF.Unavailable}}
       <form method="post" action="/waf/blocks" class="inline">
         <input type="hidden" name="alert" value="{{$.Alert.ID}}">
         <input type="hidden" name="scope" value="{{.Scope}}">
+        {{if .InUse}}
+        <input type="hidden" name="hours" value="{{.InUse.Hours}}">
+        <input type="hidden" name="force" value="1">
+        <a class="btn" href="/alerts/{{$.Alert.ID}}#waf">Cancel</a> <button class="primary">Block anyway</button>
+        {{else}}
         {{if $.WAF.Enabled}}{{template "wafperiod"}}{{end}}
         <button class="primary"{{if or .Unsafe (not $.WAF.Enabled)}} disabled{{end}}>Block in the WAF</button>
+        {{end}}
       </form>
       {{end}}
     </li>

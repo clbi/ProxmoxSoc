@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 const token = "0123456789abcdef0123456789abcdef"
@@ -179,16 +178,24 @@ func TestBlocks(t *testing.T) {
 	}))
 	ctx := context.Background()
 	list, err := c.Blocks(ctx)
-	if err != nil || len(list) != 1 || list[0].Address() != "203.0.113.7" || list[0].Refused != 3 || !list[0].ExpiresAt.IsZero() {
+	if err != nil || len(list) != 1 || list[0].Target() != "203.0.113.7" || list[0].Refused != 3 || !list[0].ExpiresAt.IsZero() {
 		t.Fatalf("%+v %v", list, err)
 	}
-	if _, err := c.Block(ctx, netip.MustParsePrefix("203.0.113.7/32"), strings.Repeat("å", 400), time.Time{}); err != nil {
+	if _, err := c.Block(ctx, BlockRequest{Network: netip.MustParsePrefix("203.0.113.7/32"), Reason: strings.Repeat("å", 400)}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(sent[1], "expires_at") || len(sent[1]) > 600 {
 		t.Errorf("sent %s", sent[1])
 	}
+	for _, f := range []string{"path_prefix", "app", "force"} { // an older WAF refuses these
+		if strings.Contains(sent[1], f) {
+			t.Errorf("sent %s", sent[1])
+		}
+	}
 	if b, err := c.Unblock(ctx, "b_1"); err != nil || b.ID != "b_1" || !strings.HasPrefix(sent[2], "DELETE /v1/blocks/b_1 {}") {
 		t.Errorf("%+v %v %q", b, err, sent)
+	}
+	if _, err := c.Block(ctx, BlockRequest{PathPrefix: "/.env", App: "shop", Force: true}); err != nil || !strings.Contains(sent[3], `{"app":"shop","force":true,"path_prefix":"/.env","reason":""}`) {
+		t.Errorf("%v %q", err, sent[3])
 	}
 }
