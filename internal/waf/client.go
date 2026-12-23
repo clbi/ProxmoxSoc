@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -199,6 +200,7 @@ const (
 	CodeInsufficientAccess = "insufficient_access"
 	CodeHostNotAllowed     = "host_not_allowed"
 	CodeInvalidBody        = "invalid_body"
+	CodeTrustedProxy       = "trusted_proxy"
 )
 
 // APIError is an error that the WAF answered with.
@@ -234,6 +236,8 @@ func Explain(err error) string {
 			return "The WAF does not answer to this name. Add it to allowed_hosts under admin in waf.yaml."
 		case CodeInvalidBody:
 			return "The WAF did not understand socd. It is probably too old: build it from commit 7c28932 or later."
+		case CodeTrustedProxy:
+			return "The address belongs to a proxy in front of the WAF. Blocking it would shut out everyone behind it."
 		case CodeUnknownApp:
 			return "The WAF no longer has this app."
 		case "":
@@ -284,7 +288,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, result any) 
 	if len(raw) > maxAnswer {
 		return fmt.Errorf("the answer is larger than %d MiB", maxAnswer>>20)
 	}
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		var e struct {
 			Error APIError `json:"error"`
 		}
@@ -342,17 +346,17 @@ func (c *Client) Rules(ctx context.Context, app string) ([]Rule, error) {
 // maxActor is the longest actor, in bytes, that the API takes.
 const maxActor = 200
 
-// cleanActor makes a name that the API accepts.
-func cleanActor(s string) string {
+// clean makes a text that the API accepts, of at most n bytes.
+func clean(s string, n int) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, strings.ToValidUTF8(s, ""))
-	for len(s) > maxActor {
-		_, n := utf8.DecodeLastRuneInString(s)
-		s = s[:len(s)-n]
+	for len(s) > n {
+		_, last := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-last]
 	}
 	return s
 }
@@ -369,7 +373,7 @@ func (c *Client) Decide(ctx context.Context, app string, approve bool, actor str
 		Items []Outcome `json:"items"`
 	}
 	body := map[string]any{"rules": choices}
-	if actor = cleanActor(actor); actor != "" {
+	if actor = clean(actor, maxActor); actor != "" {
 		body["actor"] = actor
 	}
 	if err := c.do(ctx, http.MethodPost, appPath(app, "/rules/"+verb), body, &res); err != nil {
@@ -379,4 +383,66 @@ func (c *Client) Decide(ctx context.Context, app string, approve bool, actor str
 		return nil, fmt.Errorf("the WAF answered for %d rules out of %d", len(res.Items), len(choices))
 	}
 	return res.Items, nil
+}
+
+// Block is an address or a network that the WAF refuses, in all apps.
+type Block struct {
+	ID        string       `json:"id"`
+	Network   netip.Prefix `json:"network"`
+	Reason    string       `json:"reason"`
+	CreatedAt time.Time    `json:"created_at"`
+	CreatedBy string       `json:"created_by"` // the client whose token was used
+	ExpiresAt time.Time    `json:"expires_at"` // zero: until it is removed
+	Refused   int64        `json:"refused"`    // requests since the WAF started
+}
+
+// Address is the network, or only the address if it is a single one.
+func (b Block) Address() string {
+	if b.Network.IsSingleIP() {
+		return b.Network.Addr().String()
+	}
+	return b.Network.String()
+}
+
+// Blocks returns the blocks in force, newest first.
+func (c *Client) Blocks(ctx context.Context) ([]Block, error) {
+	var out []Block
+	q := url.Values{"limit": {strconv.Itoa(pageSize)}}
+	for range maxPages {
+		var page struct {
+			Items []Block `json:"items"`
+			Next  string  `json:"next_cursor"`
+		}
+		if err := c.do(ctx, http.MethodGet, "/v1/blocks?"+q.Encode(), nil, &page); err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.Next == "" {
+			return out, nil
+		}
+		q.Set("cursor", page.Next)
+	}
+	return nil, fmt.Errorf("the WAF has more than %d blocks", maxPages*pageSize)
+}
+
+// maxReason is the longest reason, in bytes, that the API takes.
+const maxReason = 500
+
+// Block refuses network in all apps until expires, or until it is removed if
+// expires is zero. Blocking it again replaces the reason and the end.
+func (c *Client) Block(ctx context.Context, network netip.Prefix, reason string, expires time.Time) (Block, error) {
+	body := map[string]any{"address": network.String(), "reason": clean(reason, maxReason)}
+	if !expires.IsZero() {
+		body["expires_at"] = expires.UTC()
+	}
+	var b Block
+	err := c.do(ctx, http.MethodPost, "/v1/blocks", body, &b)
+	return b, err
+}
+
+// Unblock removes a block and returns what it was.
+func (c *Client) Unblock(ctx context.Context, id string) (Block, error) {
+	var b Block
+	err := c.do(ctx, http.MethodDelete, "/v1/blocks/"+url.PathEscape(id), struct{}{}, &b)
+	return b, err
 }

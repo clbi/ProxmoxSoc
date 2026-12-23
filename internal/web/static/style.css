@@ -513,3 +513,6 @@ textarea::placeholder { color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .waf-ep[open] > :not(summary) { animation: rise .2s ease-out both; } }
 .waf-enter { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 @media (max-width: 720px) { .tabs { flex-wrap: wrap; } .tabs a { white-space: nowrap; } }
+.waf-block { display: flex; gap: .6rem; flex-wrap: wrap; }
+.waf-block input { flex: 1 1 14rem; }
+.waf-reason { overflow-wrap: anywhere; }

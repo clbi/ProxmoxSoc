@@ -4,7 +4,10 @@
     <h1>WAF</h1>
     <p class="muted">What the web application firewall has learned about an app, and the rules it proposes from that.{{with .Status}} Version {{visible .Version}}.{{end}}</p>
   </div>
-  <a class="btn" href="/settings/waf">Connection</a>
+  <div class="actions">
+    {{if .Enabled}}<a class="btn" href="/waf/blocks">Blocked addresses</a>{{end}}
+    <a class="btn" href="/settings/waf">Connection</a>
+  </div>
 </div>
 {{if not .Enabled}}
 <div class="card empty">
