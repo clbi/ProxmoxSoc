@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"log/slog"
@@ -472,5 +473,33 @@ func TestDashboardNamesHostlessSource(t *testing.T) {
 	_, body := e.get(t, e.login(t), "/")
 	if !strings.Contains(body, "unknown host") {
 		t.Error("source without host is not labelled")
+	}
+}
+
+func TestSessionNames(t *testing.T) {
+	a, now := &auth{key: []byte("k")}, time.Now()
+	with := func(value string) *http.Request {
+		return &http.Request{Header: http.Header{"Cookie": {sessionCookie + "=" + value}}}
+	}
+	rec := httptest.NewRecorder()
+	a.newSession(rec, now, "Åsa")
+	value := rec.Result().Cookies()[0].Value
+	if who, ok := a.session(with(value), now); !ok || who != "Åsa" {
+		t.Errorf("session = %q, %v", who, ok)
+	}
+	if a.valid(with(value), now.Add(sessionTTL+time.Second)) {
+		t.Error("expired session accepted")
+	}
+	raw, _ := base64.RawURLEncoding.DecodeString(value)
+	raw[9] ^= 1
+	if a.valid(with(base64.RawURLEncoding.EncodeToString(raw)), now) {
+		t.Error("changed name accepted")
+	}
+
+	// Something else signed with the same key, such as the cookie from the
+	// start of an OpenID Connect sign-in, is not a session.
+	other := []byte(`{"state":"x"}`)
+	if a.valid(with(base64.RawURLEncoding.EncodeToString(append(other, a.sign(other)...))), now) {
+		t.Error("another signed value accepted as a session")
 	}
 }

@@ -160,7 +160,7 @@ Lägg till `ca.crt` från `/root/socd-pki` som betrodd CA i webbläsaren, så sl
 
 Säkerhet:
 - Bara HTTPS, och sessionskakan är `Secure`, `HttpOnly` och `SameSite=Strict`.
-- POST-anrop från andra ursprung nekas. CSP tillåter bara socd:s eget skript (`passkey.js`), inga inline-skript.
+- POST-anrop från andra ursprung nekas. CSP tillåter bara socd:s egna skript under `/static/`, inga inline-skript.
 - Efter 5 misslyckade inloggningar (lösenord eller passkey) inom 15 minuter från samma adress låses den adressen i 5 minuter. Andra adresser påverkas inte, så ingen kan låsa ute dig. Efter 50 felaktiga lösenord från alla adresser tillsammans stängs lösenordsinloggningen i 5 minuter; passkeys fungerar ändå.
 - Varje inloggningsförsök blir en händelse med `app: socd-web` och meddelandet `login <succeeded|failed> from <ip>`, för passkeys följt av `with passkey "<namn>"`. Nya och borttagna nycklar blir `passkey added "<namn>" from <ip>` och `passkey removed …`.
 - Nås gränssnittet från internet ska lösenordsinloggningen vara avstängd (`-web-password-login=false`), så att bara passkeys fungerar. Öppna aldrig port 8443 direkt.
@@ -209,6 +209,30 @@ Skapa token i Cloudflare under **My Profile → API Tokens → Create Token → 
 - Account Resources: ditt konto. Zone Resources: alla zoner (eller de zoner socd får röra).
 
 Konto-id syns i adressfältet på dash.cloudflare.com och under **Account Home → Account details**. Att spara eller ta bort token blir en händelse med `app: socd-web`. socd behöver nå `api.cloudflare.com` på port 443.
+
+### WAF
+
+Sidan **WAF** visar vad [SelfImprovingWAF](https://github.com/clbi/SelfImprovingWAF) har lärt sig om en app och låter dig godkänna eller avslå reglerna den föreslår:
+
+- **To decide:** nya regler, och ändringar av regler som redan används. Varje regel visas med förklaring, underlag och vad den hade blockerat på prov. Flera kan avgöras på en gång, men en ändring som släpper igenom mer eller tar bort en regel avgörs alltid för sig.
+- **In use** och **Turned down:** övriga regler med historik.
+- **Map:** appens endpoints med fält, trafik och regler.
+
+Anslut under **WAF → Connection**:
+
+WAF:en måste vara byggd från commit `7c28932` (2026-12-23) eller senare. Äldre versioner avvisar beslut där socd anger vem som är inloggad.
+
+1. Skapa en token och ett certifikat i WAF:en enligt [Connect another system](https://github.com/clbi/SelfImprovingWAF/blob/main/docs/admin-api.md#connect-another-system), med `access: operate` för socd. Med `read` går det att titta men inte att besluta.
+2. Släpp bara fram socd till WAF:ens admin-port.
+3. Klistra in adressen, token och `admin-cert.pem` och klicka **Test and save**. socd provar anslutningen innan den sparas.
+
+Bra att veta:
+
+- Anslutningen sparas i `/var/lib/socd/waf.json` (0600, ägd av socd); ändra sökvägen med `-waf-file`. Token skickas aldrig till webbläsaren, och måste klistras in igen om adressen ändras.
+- Adressen måste vara `https://`, utom på samma maskin. Med ett inklistrat certifikat litar socd bara på det.
+- Beslutet gäller den version av regeln som visades. Har regeln ändrats sedan dess händer inget, och den nya versionen visas.
+- Sökvägar och fältnamn kommer från appens besökare. Osynliga tecken och tecken som vänder textriktningen visas som `\u{202E}`.
+- Varje beslut blir en händelse med `app: socd-web`: `waf rule approve: …` eller `waf rule reject: …`. WAF:en får också veta vem som beslutade: passkeyns namn eller användaren från inloggningstjänsten. Efter inloggning med lösenord vet socd inte vem det är och skickar inget namn.
 
 ### Världskarta
 

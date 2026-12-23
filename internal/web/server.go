@@ -25,6 +25,7 @@ import (
 	"github.com/clbi/proxmoxsoc/internal/geo"
 	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/store"
+	"github.com/clbi/proxmoxsoc/internal/waf"
 )
 
 //go:embed templates/*.html
@@ -66,6 +67,12 @@ type Config struct {
 	CloudflareFile string
 	// CloudflareClient makes the API client (default: cloudflare.New).
 	CloudflareClient func(cloudflare.Config) CloudflareAPI
+	// WAFFile holds the address, token and certificate of a SelfImprovingWAF,
+	// which the operator sets on the settings page. socd must be able to
+	// write it.
+	WAFFile string
+	// WAFClient makes the API client (default: waf.New).
+	WAFClient func(waf.Config) WAFAPI
 	// Geo places addresses on the world map (nil: the map is empty).
 	Geo geo.Locator
 	// HomeLon and HomeLat are where attack arcs on the map end.
@@ -80,6 +87,7 @@ type Server struct {
 	passkeys *passkeys     // nil when Origin is unset
 	oidc     *oidcProvider // nil when OIDC is unset
 	cf       cfState
+	waf      wafState
 	traffic  trafficCache
 	tpl      map[string]*template.Template
 	mux      *http.ServeMux
@@ -121,6 +129,10 @@ func New(cfg Config) (*Server, error) {
 	if err := s.loadCloudflare(); err != nil {
 		return nil, err
 	}
+	if cfg.WAFClient == nil {
+		s.cfg.WAFClient = newWAFClient
+	}
+	s.loadWAF()
 	if err := s.parseTemplates(); err != nil {
 		return nil, err
 	}
@@ -150,6 +162,10 @@ func New(cfg Config) (*Server, error) {
 	s.mux.Handle("POST /alerts/{id}/cloudflare/{rid}/remove", s.private(s.cloudflareRemove))
 	s.mux.Handle("GET /settings/cloudflare", s.private(s.cloudflareSettings))
 	s.mux.Handle("POST /settings/cloudflare", s.private(s.cloudflareSave))
+	s.mux.Handle("GET /waf", s.private(s.wafPage))
+	s.mux.Handle("POST /waf/decide", s.private(s.wafDecideRules))
+	s.mux.Handle("GET /settings/waf", s.private(s.wafSettings))
+	s.mux.Handle("POST /settings/waf", s.private(s.wafSave))
 	s.mux.Handle("GET /rules", s.private(s.rulesPage))
 	s.mux.Handle("GET /rules/{id}", s.private(s.ruleDetail))
 	s.mux.Handle("POST /rules/{id}/mute", s.private(s.ruleMute))
@@ -179,6 +195,8 @@ var funcs = template.FuncMap{
 	},
 	"sevclass": func(s rules.Severity) string { return "sev-" + s.String() },
 	"upper":    strings.ToUpper,
+	"visible":  visible,
+	"num":      func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) },
 	"list":     func(xs ...string) []string { return xs },
 	"plural": func(n int, one, many string) string {
 		if n == 1 {
@@ -190,7 +208,7 @@ var funcs = template.FuncMap{
 }
 
 func (s *Server) parseTemplates() error {
-	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map"}
+	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map", "waf", "wafsettings"}
 	for _, p := range pages {
 		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/"+p+".html")
 		if err != nil {
@@ -336,7 +354,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "login", s.loginData(msg))
 		return
 	}
-	s.auth.newSession(w, now)
+	s.auth.newSession(w, now, "")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

@@ -429,7 +429,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditLogin(ip, true, "passkey", name)
-	s.auth.newSession(w, now)
+	s.auth.newSession(w, now, name)
 	writeJSON(w, http.StatusOK, map[string]string{"redirect": "/"})
 }
 

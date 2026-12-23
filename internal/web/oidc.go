@@ -382,7 +382,7 @@ func (s *Server) oidcFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditLogin(ip, true, "oidc", t.user())
-	s.auth.newSession(w, now)
+	s.auth.newSession(w, now, t.user())
 	// Not a redirect: the browser came from another site, so it would leave
 	// out the SameSite=Strict session cookie when following one.
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
