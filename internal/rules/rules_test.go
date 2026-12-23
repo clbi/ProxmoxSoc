@@ -75,6 +75,30 @@ func TestLoadErrors(t *testing.T) {
 	}
 }
 
+func TestBlockErrors(t *testing.T) {
+	const base = "id: a\ntitle: x\nwhere: {app: waf}\nregex: {message: '(?P<client_ip>.+)'}\n"
+	const threshold = "threshold: {count: 5, window: 5m, group_by: [client_ip]}\n"
+	for name, tc := range map[string]struct{ rule, want string }{
+		"ok":                  {threshold + "suppress: 1h\nblock: {field: client_ip, for: 1h}", ""},
+		"default suppress ok": {threshold + "block: {field: client_ip, for: 5m}", ""},
+		"no threshold":        {"block: {field: client_ip, for: 1h}", "needs a threshold"},
+		"other field":         {threshold + "block: {field: src_ip, for: 1h}", "group_by"},
+		"no field":            {threshold + "block: {for: 1h}", "group_by"},
+		"no time":             {threshold + "block: {field: client_ip}", "block.for"},
+		"too long":            {threshold + "block: {field: client_ip, for: 1000h}", "block.for"},
+		"suppressed longer":   {threshold + "suppress: 6h\nblock: {field: client_ip, for: 1h}", "suppress"},
+		"window longer":       {threshold + "block: {field: client_ip, for: 2m}", "suppress"},
+		"misspelled":          {threshold + "block: {field: client_ip, for: 1h, forr: 1h}", "forr"},
+	} {
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "r.yml"), []byte(base+tc.rule+"\n"), 0o600)
+		_, err := LoadDir(dir)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestThreshold(t *testing.T) {
 	e := loadTest(t)
 	fail := func(ip string, at time.Duration) event.Event {
@@ -118,6 +142,45 @@ func TestThreshold(t *testing.T) {
 	}
 	if a := run(t, e, evs...); len(a) != 1 {
 		t.Errorf("after suppression: %d alerts, want 1", len(a))
+	}
+}
+
+func TestThresholdDistinct(t *testing.T) {
+	r := &Rule{ID: "scan", Title: "x", Regex: map[string]string{"message": `^(?P<ip>\S+) (?P<path>\S*)$`},
+		Threshold: &Threshold{Count: 3, Window: Duration(time.Minute), GroupBy: []string{"ip"}, Distinct: "path"},
+		Suppress:  Duration(10 * time.Minute)}
+	if err := r.compile(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for name, tc := range map[string]struct {
+		events []string // second, address and path
+		want   int
+	}{
+		"different":          {[]string{"0 a /1", "1 a /2", "2 a /3"}, 1},
+		"same over and over": {[]string{"0 a /1", "1 a /1", "2 a /1", "3 a /2", "4 a /2", "5 a /1"}, 0},
+		"no value":           {[]string{"0 a ", "1 a /1", "2 a /2"}, 0},
+		"per address":        {[]string{"0 a /1", "1 b /2", "2 a /3", "3 b /1"}, 0},
+		"too slow":           {[]string{"0 a /1", "50 a /2", "70 a /3"}, 0},
+		"repeated in time":   {[]string{"0 a /1", "50 a /1", "60 a /2", "70 a /3"}, 1},
+		"suppressed":         {[]string{"0 a /1", "1 a /2", "2 a /3", "3 a /4", "4 a /5", "5 a /6", "6 a /7"}, 1},
+		"again afterwards":   {[]string{"0 a /1", "1 a /2", "2 a /3", "590 a /4", "591 a /5", "592 a /6", "593 a /7", "603 a /8"}, 2},
+	} {
+		eng, got := NewEngine([]*Rule{r}, nil), 0
+		for _, e := range tc.events {
+			sec, msg, _ := strings.Cut(e, " ")
+			n, _ := strconv.Atoi(sec)
+			alerts, _ := eng.Evaluate(event.Event{Received: start.Add(time.Duration(n) * time.Second), Message: msg})
+			for _, a := range alerts {
+				got++
+				if a.Count != 3 {
+					t.Errorf("%s: count %d", name, a.Count)
+				}
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: %d alerts, want %d", name, got, tc.want)
+		}
 	}
 }
 

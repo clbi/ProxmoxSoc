@@ -145,24 +145,6 @@ func appFor(apps []waf.App, host string) string {
 	return ""
 }
 
-// covering returns the block that covers most narrowly all of what r would
-// block, or nil.
-func covering(blocks []waf.Block, r waf.BlockRequest) *waf.Block {
-	var found *waf.Block
-	for i, b := range blocks {
-		if r.PathPrefix != "" {
-			if b.PathPrefix != "" && strings.HasPrefix(r.PathPrefix, b.PathPrefix) && (b.App == "" || b.App == r.App) &&
-				(found == nil || len(b.PathPrefix) > len(found.PathPrefix)) {
-				found = &blocks[i]
-			}
-		} else if b.PathPrefix == "" && b.Network.Bits() <= r.Network.Bits() && b.Network.Contains(r.Network.Addr()) &&
-			(found == nil || b.Network.Bits() > found.Network.Bits()) {
-			found = &blocks[i]
-		}
-	}
-	return found
-}
-
 // wafAlertData returns nil if there is nothing in the alert to block.
 func (s *Server) wafAlertData(r *http.Request, a alert.Stored) *wafAlert {
 	api, _ := s.wafConn()
@@ -201,7 +183,7 @@ func (s *Server) wafAlertData(r *http.Request, a alert.Stored) *wafAlert {
 		return d
 	}
 	for i := range d.Targets {
-		d.Targets[i].Block = covering(blocks, d.Targets[i].BlockRequest)
+		d.Targets[i].Block = waf.Covering(blocks, d.Targets[i].BlockRequest)
 	}
 	return d
 }

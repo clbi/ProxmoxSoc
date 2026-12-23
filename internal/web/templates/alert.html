@@ -38,6 +38,17 @@
   </section>
 </div>
 
+{{with .Auto}}
+<section class="card" id="autoblock">
+  <div class="card-head"><h2>Automatic block</h2><a class="muted small" href="/waf/blocks">Everything blocked</a></div>
+  {{if eq .Status "placed"}}<p><b>{{.Target}}</b> was blocked in all apps behind the WAF at {{ts .At}}, until {{ts .Until}}. To let it in sooner, remove the block below or under <a href="/waf/blocks">Blocked addresses</a>.</p>
+  {{else if eq .Status "covered"}}<p><b>{{.Target}}</b> was already blocked in the WAF {{if .Until.IsZero}}until it is removed{{else}}until {{ts .Until}}{{end}}, so nothing was changed.</p>
+  {{else if eq .Status "skipped"}}<p><b>{{.Target}}</b> was not blocked. {{.Detail}}</p>
+  {{else if eq .Status "failed"}}<p class="error" role="alert"><b>{{visible .Target}}</b> could not be blocked. {{visible .Detail}}</p>
+  {{else}}<p><b>{{visible .Target}}</b> is being blocked. The WAF has not answered yet.</p>{{end}}
+</section>
+{{end}}
+
 {{with .WAF}}
 <section class="card cf" id="waf">
   <div class="card-head"><h2>WAF</h2>{{if .Enabled}}<a class="muted small" href="/waf/blocks">Everything blocked</a>{{else}}<span class="muted">not connected</span>{{end}}</div>

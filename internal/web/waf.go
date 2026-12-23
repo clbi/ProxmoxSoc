@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/waf"
 )
 
@@ -67,6 +68,14 @@ func (s *Server) wafConn() (WAFAPI, waf.Config) {
 	s.waf.mu.RLock()
 	defer s.waf.mu.RUnlock()
 	return s.waf.api, s.waf.cfg
+}
+
+// BlockAPI returns the connected WAF for automatic blocks, or nil.
+func (s *Server) BlockAPI() alert.BlockAPI {
+	if api, _ := s.wafConn(); api != nil {
+		return api
+	}
+	return nil
 }
 
 // visible makes characters that cannot be seen, or that change the direction

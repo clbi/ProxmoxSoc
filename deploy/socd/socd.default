@@ -7,6 +7,7 @@
 #             som skapas med: socd web-passwd && chgrp socd /etc/socd/web-password
 # -web-origin adressen i webbläsaren, t.ex. https://socd.example.com. Slår på passkeys (se docs/deploy.md).
 # -web-trusted-proxies  Caddys adress, så att socd loggar klientens IP och inte proxyns
+# -never-block  adresser och nät som ingen regel får spärra automatiskt (se docs/rules.md)
 # -web-password-login=false  stänger av lösenordet när minst en passkey finns
 # -rules      katalog med regler (se docs/rules.md); "systemctl reload socd" laddar om
 # Cloudflare-regler från larmsidan: lägg in token under Cloudflare i webbgränssnittet (sparas i /var/lib/socd/cloudflare).
