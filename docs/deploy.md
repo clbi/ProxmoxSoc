@@ -237,6 +237,7 @@ Bra att veta:
 - Beslutet gäller den version av regeln som visades. Har regeln ändrats sedan dess händer inget, och den nya versionen visas.
 - Sökvägar och fältnamn kommer från appens besökare. Osynliga tecken och tecken som vänder textriktningen visas som `\u{202E}`.
 - Varje beslut blir en händelse med `app: socd-web`: `waf rule approve: …` eller `waf rule reject: …`. WAF:en får också veta vem som beslutade: passkeyns namn eller användaren från inloggningstjänsten. Efter inloggning med lösenord vet socd inte vem det är och skickar inget namn.
+- En regel kan spärra en adress av sig själv, se [Automatisk spärr](rules.md#automatisk-spärr).
 - Spärrar blir händelser på samma sätt: `waf address blocked: …`, `waf path blocked: …` och motsvarande `unblocked`.
 
 ### Världskarta

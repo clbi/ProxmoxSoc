@@ -14,9 +14,10 @@
 <div class="stats">
   <div class="card stat"><span class="kpi-label">Type</span><b>{{.Kind}}</b></div>
   <div class="card stat"><span class="kpi-label">Alerts last 7 d</span><b>{{.Alerts7d}}</b></div>
-  {{with .Threshold}}{{if .GroupBy}}<div class="card stat"><span class="kpi-label">Grouped by</span><span>{{range .GroupBy}}<code>{{.}}</code> {{end}}</span></div>{{end}}{{end}}
+  {{with .Threshold}}{{if .GroupBy}}<div class="card stat"><span class="kpi-label">Grouped by</span><span>{{range .GroupBy}}<code>{{.}}</code> {{end}}</span></div>{{end}}{{with .Distinct}}<div class="card stat"><span class="kpi-label">Counts different</span><code>{{.}}</code></div>{{end}}{{end}}
   {{with .FirstSeen}}<div class="card stat"><span class="kpi-label">Key</span><span>{{range .Fields}}<code>{{.}}</code> {{end}}</span></div>{{end}}
   {{if .Suppress}}<div class="card stat"><span class="kpi-label">Suppression</span><b>{{dur .Suppress}}</b></div>{{end}}
+  {{with .Block}}<div class="card stat"><span class="kpi-label">Blocks in the WAF</span><span><code>{{.Field}}</code> for {{dur .For}}</span></div>{{end}}
   <div class="card stat"><span class="kpi-label">File</span><code>{{.File}}</code></div>
 </div>
 

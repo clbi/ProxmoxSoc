@@ -40,6 +40,9 @@ func rulesCmd(args []string, out io.Writer) error {
 			} else if r.FirstSeen != nil {
 				kind = "first_seen"
 			}
+			if r.Block != nil {
+				kind += fmt.Sprintf(", blocks for %s", time.Duration(r.Block.For))
+			}
 			status := "on"
 			if r.Disabled {
 				status = "off"
