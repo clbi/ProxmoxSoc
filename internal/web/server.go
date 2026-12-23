@@ -606,6 +606,12 @@ func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.renderAlert(w, r, http.StatusOK, a, nil)
+}
+
+// renderAlert shows an alert. inUse is set when the WAF asks if a path really
+// is to be blocked.
+func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int, a alert.Stored, inUse *pathInUse) {
 	// Surrounding events from the same host, for context.
 	var around []event.Event
 	if host := a.Fields["host"]; host != "" {
@@ -618,7 +624,18 @@ func (s *Server) alertDetail(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": s.wafAlertData(r, a)})
+	wa := s.wafAlertData(r, a)
+	if wa != nil && inUse != nil {
+		for i := range wa.Targets {
+			if wa.Targets[i].Scope == "path" {
+				wa.Targets[i].InUse = inUse
+			}
+		}
+	}
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": wa})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {

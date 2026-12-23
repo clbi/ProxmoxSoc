@@ -84,11 +84,7 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 				Title: "Challenge " + addr.String(), Unsafe: unsafe,
 				Detail: "IP Access rule for the whole account: the visitor must pass a Cloudflare challenge. Milder than blocking."},
 		)
-		bits := 24
-		if addr.Is6() {
-			bits = 64
-		}
-		pfx := netip.PrefixFrom(addr, bits).Masked()
+		pfx := Network(addr)
 		rangeUnsafe := unsafe
 		if rangeUnsafe == "" && op.IsValid() && pfx.Contains(op) {
 			rangeUnsafe = "Your own address is in this network."
@@ -98,13 +94,23 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 			Detail: "IP Access rule for the whole account covering the whole network. Hits more than the attacker; use it when the attack comes from several neighbouring addresses."})
 	}
 
-	if host, prefix, ok := probedPath(fields); ok {
+	if host, prefix, ok := ProbedPath(fields); ok {
 		out = append(out, Suggestion{Key: "path-block", Kind: KindCustomRule, Host: host, Action: "block",
 			Expression: fmt.Sprintf(`starts_with(lower(http.request.uri.path), %s)`, quote(strings.ToLower(prefix))),
 			Title:      "Block " + prefix + " in the zone",
 			Detail:     "WAF custom rule in the zone for " + host + ": every request whose path starts with " + prefix + " is blocked, whoever sends it. The free plan has room for 5 such rules."})
 	}
 	return out
+}
+
+// Network returns the network that is suggested around an address: /24 for
+// IPv4 and /64 for IPv6.
+func Network(a netip.Addr) netip.Prefix {
+	bits := 24
+	if a.Is6() {
+		bits = 64
+	}
+	return netip.PrefixFrom(a.WithZone(""), bits).Masked()
 }
 
 // Blockable reports whether an address is a public one that a Cloudflare
@@ -151,7 +157,9 @@ var pathPrefix = regexp.MustCompile(`^/[A-Za-z0-9._-]{2,64}`)
 // hostName is a DNS name with at least one dot.
 var hostName = regexp.MustCompile(`^(?i)[a-z0-9-]+(\.[a-z0-9-]+)+$`)
 
-func probedPath(fields map[string]string) (host, prefix string, ok bool) {
+// ProbedPath returns the host name in an alert and the first part of the path
+// that was asked for, such as /.env.
+func ProbedPath(fields map[string]string) (host, prefix string, ok bool) {
 	host = strings.ToLower(strings.TrimSpace(first(fields, "vhost", "cs-host")))
 	if i := strings.LastIndexByte(host, ':'); i > 0 && !strings.Contains(host[i:], "]") {
 		host = host[:i]

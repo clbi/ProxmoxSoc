@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,10 +11,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/clbi/proxmoxsoc/internal/rules"
 	"github.com/clbi/proxmoxsoc/internal/waf"
 )
 
@@ -34,11 +37,11 @@ type fakeWAF struct {
 
 func (f *fakeWAF) Blocks(context.Context) ([]waf.Block, error) { return f.blocks, f.down }
 
-func (f *fakeWAF) Block(_ context.Context, n netip.Prefix, reason string, expires time.Time) (waf.Block, error) {
-	if f.refuse != nil {
+func (f *fakeWAF) Block(_ context.Context, r waf.BlockRequest) (waf.Block, error) {
+	if f.refuse != nil && !r.Force {
 		return waf.Block{}, f.refuse
 	}
-	b := waf.Block{ID: "b_1", Network: n, Reason: reason, ExpiresAt: expires, CreatedBy: "socd", Refused: 4}
+	b := waf.Block{ID: "b_1", Network: r.Network, PathPrefix: r.PathPrefix, App: r.App, Reason: r.Reason, ExpiresAt: r.ExpiresAt, CreatedBy: "socd", Refused: 4}
 	f.blocks = append(f.blocks, b)
 	return b, nil
 }
@@ -54,7 +57,7 @@ func (f *fakeWAF) Unblock(_ context.Context, id string) (waf.Block, error) {
 }
 
 func (f *fakeWAF) Status(context.Context) (waf.Status, error) {
-	return waf.Status{Version: "1.0", Client: f.client, Apps: []waf.App{{Name: "shop", ApprovalMode: "approve"}, {Name: "blog"}}}, f.down
+	return waf.Status{Version: "1.0", Client: f.client, Apps: []waf.App{{Name: "shop", Domains: []string{"shop.example.com"}, ApprovalMode: "approve"}, {Name: "blog"}}}, f.down
 }
 
 func (f *fakeWAF) Map(context.Context, string) (waf.Map, error) {
@@ -337,7 +340,7 @@ func TestWAFBlocks(t *testing.T) {
 	contains(t, body, `id="waf"`, "Block in the WAF")
 	before := time.Now()
 	_, loc := send("/waf/blocks", url.Values{"alert": {"1"}, "address": {"198.51.100.1"}, "hours": {"24"}})
-	if len(f.blocks) != 1 || f.blocks[0].Address() != "203.0.113.7" || !strings.Contains(f.blocks[0].Reason, "socd alert #1") {
+	if len(f.blocks) != 1 || f.blocks[0].Target() != "203.0.113.7" || !strings.Contains(f.blocks[0].Reason, "socd alert #1") {
 		t.Fatalf("blocks = %+v", f.blocks)
 	}
 	if left := f.blocks[0].ExpiresAt.Sub(before); left < 23*time.Hour || left > 25*time.Hour {
@@ -347,8 +350,10 @@ func TestWAFBlocks(t *testing.T) {
 		t.Errorf("audit = %q", msg)
 	}
 	_, body = e.get(t, c, strings.TrimSuffix(loc, "#waf"))
-	contains(t, body, "The address is blocked.", "4 requests refused", "/waf/blocks/b_1/remove")
-	lacks(t, body, "Block in the WAF")
+	contains(t, body, "Blocked in the WAF.", "4 requests refused", "/waf/blocks/b_1/remove")
+	// The network around it is still there to block.
+	contains(t, body, `value="network"`)
+	lacks(t, body, `value="address"`)
 
 	_, body = e.get(t, c, "/waf/blocks")
 	contains(t, body, "203.0.113.7", "through socd")
@@ -360,9 +365,22 @@ func TestWAFBlocks(t *testing.T) {
 		t.Errorf("remove twice: %s", loc)
 	}
 
+	// The network around the alert's address, which covers the address too.
+	if code, _ := send("/waf/blocks", url.Values{"alert": {"1"}, "scope": {"made-up"}, "hours": {"24"}}); code != http.StatusBadRequest {
+		t.Errorf("unknown scope: %d", code)
+	}
+	send("/waf/blocks", url.Values{"alert": {"1"}, "scope": {"network"}, "hours": {"24"}})
+	if len(f.blocks) != 1 || f.blocks[0].Target() != "203.0.113.0/24" {
+		t.Fatalf("blocks = %+v", f.blocks)
+	}
+	_, body = e.get(t, c, "/alerts/1")
+	contains(t, body, "Blocked through 203.0.113.0/24")
+	lacks(t, body, "Block in the WAF")
+	f.blocks = nil
+
 	// By hand: a network until it is removed.
 	send("/waf/blocks", url.Values{"address": {" 198.51.100.9/24 "}, "reason": {"scans"}, "hours": {"0"}})
-	if len(f.blocks) != 1 || f.blocks[0].Address() != "198.51.100.0/24" || !f.blocks[0].ExpiresAt.IsZero() {
+	if len(f.blocks) != 1 || f.blocks[0].Target() != "198.51.100.0/24" || !f.blocks[0].ExpiresAt.IsZero() {
 		t.Fatalf("blocks = %+v", f.blocks)
 	}
 	f.blocks = nil
@@ -392,6 +410,138 @@ func TestWAFBlocks(t *testing.T) {
 	}
 	if code, _ = e.get(t, c, "/waf/blocks"); code != http.StatusBadGateway {
 		t.Errorf("list with the WAF down: %d", code)
+	}
+}
+
+func TestWAFNotConnectedOnAlert(t *testing.T) {
+	e := setupWAF(t, &fakeWAF{}, false)
+	c := e.login(t)
+	_, body := e.get(t, c, "/alerts/1")
+	contains(t, body, `id="waf"`, "not connected", `href="/settings/waf"`, "disabled>Block in the WAF")
+}
+
+func TestWAFAddressTargets(t *testing.T) {
+	for addr, want := range map[string]string{
+		"203.0.113.7":     "[203.0.113.7 203.0.113.0/24]",
+		"2001:db8:1:2::3": "[2001:db8:1:2::3 2001:db8:1:2::/64]",
+		"192.168.1.9":     "[192.168.1.9]", // not the whole own network
+		"104.16.1.1":      "[104.16.1.1]",  // nor one of Cloudflare's
+		"127.0.0.1":       "[]",
+		"":                "[]",
+	} {
+		got := []string{}
+		for _, tg := range wafAddressTargets(map[string]string{"src_ip": addr}, "10.0.0.5") {
+			got = append(got, tg.Target())
+		}
+		if fmt.Sprint(got) != want {
+			t.Errorf("%s: %v", addr, got)
+		}
+	}
+	for _, tg := range wafAddressTargets(map[string]string{"src_ip": "203.0.113.7"}, "203.0.113.8") {
+		if (tg.Unsafe != "") != (tg.Scope == "network") {
+			t.Errorf("%s: unsafe = %q", tg.Scope, tg.Unsafe)
+		}
+	}
+}
+
+func TestWAFBlockPath(t *testing.T) {
+	f := &fakeWAF{}
+	e := setupWAF(t, f, true)
+	c := e.login(t)
+	add := func(fields map[string]string) string {
+		t.Helper()
+		id, err := e.alerts.Add(context.Background(), rules.Alert{RuleID: "caddy-sensitive-path", Title: "Probe", Severity: rules.Medium, Time: time.Now(), Count: 1, Fields: fields})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strconv.FormatInt(id, 10)
+	}
+	id := add(map[string]string{"client_ip": "203.0.113.7", "vhost": "Shop.example.com:443", "uri": "/Admin/x?y=1"})
+	send := func(id string, extra ...string) (int, string, string) {
+		t.Helper()
+		form := url.Values{"alert": {id}, "scope": {"path"}, "hours": {"168"}}
+		for _, k := range extra {
+			form.Set(k, "1")
+		}
+		resp := e.post(t, c, "/waf/blocks", form)
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, strings.TrimSuffix(resp.Header.Get("Location"), "#waf"), string(b)
+	}
+
+	_, body := e.get(t, c, "/alerts/"+id)
+	contains(t, body, "Block /admin in shop", `value="path"`)
+
+	// Visitors use the path: ask first, and keep the period.
+	f.refuse = &waf.APIError{Status: 409, Code: waf.CodePathInUse, Message: "visitors of the app shop use GET /admin/<b>\u202e"}
+	code, _, body := send(id)
+	if code != http.StatusConflict || f.blocks != nil {
+		t.Fatalf("path in use: %d %+v", code, f.blocks)
+	}
+	contains(t, body, "Block anyway", `name="force" value="1"`, `name="hours" value="168"`, `GET /admin/&lt;b&gt;\u{202E}`)
+	_, loc, _ := send(id, "force")
+	if len(f.blocks) != 1 || f.blocks[0].PathPrefix != "/admin" || f.blocks[0].App != "shop" || f.blocks[0].Network.IsValid() {
+		t.Fatalf("blocks = %+v", f.blocks)
+	}
+	if msg := e.audit[len(e.audit)-1].Message; !strings.HasPrefix(msg, "waf path blocked: /admin in shop for 168 hours") {
+		t.Errorf("audit = %q", msg)
+	}
+	_, body = e.get(t, c, loc)
+	contains(t, body, "Blocked in the WAF.", "Blocked in shop until", "Block 203.0.113.7")
+	_, body = e.get(t, c, "/waf/blocks")
+	contains(t, body, "<code>/admin</code>", "in shop")
+	lacks(t, body, "invalid Prefix")
+
+	// A WAF from before it could block paths.
+	f.blocks, f.refuse = nil, &waf.APIError{Status: 400, Code: waf.CodeInvalidBody}
+	_, loc, _ = send(id)
+	_, body = e.get(t, c, loc)
+	contains(t, body, "too old to block paths", `value="address"`)
+
+	// A host that is not behind the WAF, and a path that is too short.
+	f.refuse = nil
+	for _, fields := range []map[string]string{
+		{"client_ip": "203.0.113.7", "vhost": "other.example.com", "uri": "/.env"},
+		{"client_ip": "203.0.113.7", "vhost": "shop.example.com", "uri": "/ab"},
+	} {
+		id := add(fields)
+		_, body = e.get(t, c, "/alerts/"+id)
+		contains(t, body, `value="address"`)
+		lacks(t, body, `value="path"`)
+		if code, _, _ := send(id); code != http.StatusBadRequest || f.blocks != nil {
+			t.Errorf("%v: %d %+v", fields, code, f.blocks)
+		}
+	}
+}
+
+func TestAppFor(t *testing.T) {
+	apps := []waf.App{{Name: "any", Domains: []string{"*.example.com"}}, {Name: "shop", Domains: []string{"shop.example.com"}}}
+	for host, want := range map[string]string{"shop.example.com": "shop", "a.example.com": "any", "a.b.example.com": "", "example.com": ""} {
+		if got := appFor(apps, host); got != want {
+			t.Errorf("%s: %q", host, got)
+		}
+	}
+}
+
+func TestCovering(t *testing.T) {
+	blocks := []waf.Block{
+		{ID: "net", Network: netip.MustParsePrefix("203.0.113.0/24")}, {ID: "ip", Network: netip.MustParsePrefix("203.0.113.7/32")},
+		{ID: "all", PathPrefix: "/.env"}, {ID: "shop", PathPrefix: "/.env.local", App: "shop"},
+	}
+	for want, r := range map[string]waf.BlockRequest{
+		"ip":   {Network: netip.MustParsePrefix("203.0.113.7/32")},
+		"net":  {Network: netip.MustParsePrefix("203.0.113.0/24")},
+		"shop": {PathPrefix: "/.env.local", App: "shop"},
+		"all":  {PathPrefix: "/.env.local", App: "blog"},
+		"":     {PathPrefix: "/.en", App: "shop"},
+	} {
+		got := ""
+		if b := covering(blocks, r); b != nil {
+			got = b.ID
+		}
+		if got != want {
+			t.Errorf("%+v: %q, want %q", r, got, want)
+		}
 	}
 }
 

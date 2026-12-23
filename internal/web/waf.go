@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -27,7 +26,7 @@ type WAFAPI interface {
 	Rules(ctx context.Context, app string) ([]waf.Rule, error)
 	Decide(ctx context.Context, app string, approve bool, actor string, choices []waf.Choice) ([]waf.Outcome, error)
 	Blocks(ctx context.Context) ([]waf.Block, error)
-	Block(ctx context.Context, network netip.Prefix, reason string, expires time.Time) (waf.Block, error)
+	Block(ctx context.Context, r waf.BlockRequest) (waf.Block, error)
 	Unblock(ctx context.Context, id string) (waf.Block, error)
 }
 
