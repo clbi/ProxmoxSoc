@@ -183,8 +183,13 @@ func (s *Server) Warm(ctx context.Context) error {
 	if _, err := s.cfg.Events.Summarize(ctx, s.cfg.now().Add(-24*time.Hour), time.Hour); err != nil {
 		return err
 	}
-	_, err := s.trafficAddrs(ctx, findRange("24h"))
-	return err
+	if _, err := s.trafficAddrs(ctx, findRange("24h")); err != nil {
+		return err
+	}
+	if api, _ := s.wafConn(); api != nil {
+		s.wafView(ctx)
+	}
+	return nil
 }
 
 func flag(code string) string {

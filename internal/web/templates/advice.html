@@ -1,0 +1,1 @@
+{{define "advice"}}<p class="advice small">{{if eq .Level "recommended"}}<span class="pill sev-low">recommended</span> {{else if eq .Level "careful"}}<span class="pill sev-high">be careful</span> {{end}}{{visible .Text}}</p>{{end}}

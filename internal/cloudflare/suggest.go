@@ -30,6 +30,7 @@ type Suggestion struct {
 
 	// Custom rules.
 	Host       string // host name; its zone gets the rule
+	Prefix     string // start of the path, in lower case
 	Expression string
 	Action     string // block or managed_challenge
 
@@ -95,7 +96,7 @@ func Suggest(fields map[string]string, operator string) []Suggestion {
 	}
 
 	if host, prefix, ok := ProbedPath(fields); ok {
-		out = append(out, Suggestion{Key: "path-block", Kind: KindCustomRule, Host: host, Action: "block",
+		out = append(out, Suggestion{Key: "path-block", Kind: KindCustomRule, Host: host, Prefix: strings.ToLower(prefix), Action: "block",
 			Expression: fmt.Sprintf(`starts_with(lower(http.request.uri.path), %s)`, quote(strings.ToLower(prefix))),
 			Title:      "Block " + prefix + " in the zone",
 			Detail:     "WAF custom rule in the zone for " + host + ": every request whose path starts with " + prefix + " is blocked, whoever sends it. The free plan has room for 5 such rules."})

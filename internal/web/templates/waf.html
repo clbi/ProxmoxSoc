@@ -37,6 +37,8 @@
 {{with .Done}}<p class="cf-done" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
 
+{{if .ReadingLog}}<p class="muted small" role="status">socd is still reading the WAF's log. Reload the page in a while to see what the log says about each rule.</p>{{end}}
+
 {{if eq .View "map"}}
 <form method="get" action="/waf" class="card search">
   <input type="hidden" name="app" value="{{$app}}"><input type="hidden" name="view" value="map">
@@ -102,10 +104,11 @@
         {{if .Pending}}<p class="muted small">Now ({{visible .State}}): {{visible .Explanation}}</p>{{else}}<p class="strong">{{visible .Explanation}}</p>{{end}}
         <p class="muted small">Based on {{.Evidence.Requests}} requests from {{.Evidence.Sources}} independent {{plural .Evidence.Sources "source" "sources"}}{{if not .Evidence.LastSeen.IsZero}}, last seen {{ago .Evidence.LastSeen}}{{end}}.{{if .Evidence.Finding}} Suggested from a scanner finding.{{end}}</p>
         {{with .Trial}}<p class="small{{if .WouldBlock}} warn{{else}} muted{{end}}">In trial since {{ts .Since}}: would have blocked {{.WouldBlock}} of {{.Requests}} requests.{{if .Undetermined}} Another {{.Undetermined}} could not be read in full, and will be blocked too.{{end}}</p>{{end}}
+        {{with .Advice}}{{template "advice" .}}{{end}}
         {{template "wafdetails" .}}
       </div>
       <div class="waf-actions">
-        <button class="sm primary" name="one" value="approve:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Approve change{{else}}Approve{{end}}</button>
+        <button class="sm{{if not .Advice.Doubtful}} primary{{end}}" name="one" value="approve:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Approve change{{else}}Approve{{end}}</button>
         <button class="sm" name="one" value="reject:{{.Key}}"{{if $.ReadOnly}} disabled{{end}}>{{if .Pending}}Reject change{{else}}Reject{{end}}</button>
       </div>
     </article>
@@ -131,6 +134,7 @@
       <p><span class="status-tag {{if eq .State "active"}}st-on{{else if eq .State "paused"}}st-acked{{else}}st-closed{{end}}">{{visible .State}}</span>{{if .Pending}} <a class="pill sev-medium" href="/waf?app={{$app}}">change to decide</a>{{end}}</p>
       <p class="strong">{{visible .Explanation}}</p>
       {{if eq .State "paused"}}<p class="muted small">Only logs, because the app was updated. The WAF is learning the endpoint again.</p>{{end}}
+      {{with .Advice}}{{template "advice" .}}{{end}}
       {{template "wafdetails" .}}
     </div>
   </article>

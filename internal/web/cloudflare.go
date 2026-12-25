@@ -1,17 +1,20 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/clbi/proxmoxsoc/internal/advice"
 	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 )
@@ -77,11 +80,12 @@ func (s *Server) cloudflare() CloudflareAPI {
 
 type cfSuggestion struct {
 	cloudflare.Suggestion
+	Advice *advice.Advice
 	Active *alert.CloudflareRule // set while a rule from this suggestion is in place
 }
 
 // cloudflareData returns what the alert page shows about Cloudflare.
-func (s *Server) cloudflareData(ctx context.Context, r *http.Request, a alert.Stored) (map[string]any, error) {
+func (s *Server) cloudflareData(ctx context.Context, r *http.Request, a alert.Stored, log *advice.View) (map[string]any, error) {
 	pushed, err := s.cfg.Alerts.CloudflareRules(ctx, a.ID)
 	if err != nil {
 		return nil, err
@@ -89,6 +93,9 @@ func (s *Server) cloudflareData(ctx context.Context, r *http.Request, a alert.St
 	var rows []cfSuggestion
 	for _, sg := range cloudflare.Suggest(a.Fields, s.clientIP(r)) {
 		row := cfSuggestion{Suggestion: sg}
+		if sg.Unsafe == "" {
+			row.Advice = s.cloudflareAdvice(ctx, log, sg)
+		}
 		for i := range pushed {
 			if pushed[i].Key == sg.Key && pushed[i].Removed.IsZero() {
 				row.Active = &pushed[i]
@@ -96,6 +103,7 @@ func (s *Server) cloudflareData(ctx context.Context, r *http.Request, a alert.St
 		}
 		rows = append(rows, row)
 	}
+	slices.SortStableFunc(rows, func(a, b cfSuggestion) int { return cmp.Compare(a.Advice.Rank(), b.Advice.Rank()) })
 	q := r.URL.Query()
 	return map[string]any{
 		"Suggestions": rows,

@@ -196,11 +196,20 @@ func (s *Store) Summarize(ctx context.Context, since time.Time, interval time.Du
 // After an error, continue from the returned id: fn has seen every event up
 // to it and none beyond.
 func (s *Store) NewMessages(ctx context.Context, day string, after int64, fn func(received time.Time, msg string)) (int64, error) {
+	return s.newMessages(ctx, day, after, "", nil, fn)
+}
+
+// NewAppMessages is NewMessages for the events of one app.
+func (s *Store) NewAppMessages(ctx context.Context, day, app string, after int64, fn func(received time.Time, msg string)) (int64, error) {
+	return s.newMessages(ctx, day, after, "app = ? AND", []any{app}, fn)
+}
+
+func (s *Store) newMessages(ctx context.Context, day string, after int64, where string, args []any, fn func(received time.Time, msg string)) (int64, error) {
 	db, err := s.db(day, false)
 	if err != nil || db == nil {
 		return after, err
 	}
-	err = eachChunk(ctx, db, &after, `SELECT received, message FROM events WHERE id > ? AND id <= ?`, nil,
+	err = eachChunk(ctx, db, &after, `SELECT received, message FROM events WHERE `+where+` id > ? AND id <= ?`, args,
 		func(rows *sql.Rows) (func(), error) {
 			var received int64
 			var msg string

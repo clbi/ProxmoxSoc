@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/clbi/proxmoxsoc/internal/advice"
 	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/waf"
 )
@@ -127,16 +128,20 @@ type wafGroup struct {
 type wafRule struct {
 	waf.Rule
 	Changed bool // changed while the operator was deciding on it
+	Advice  *advice.Advice
 }
 
 // Key names the rule and the version that the page shows.
 func (r wafRule) Key() string { return strconv.FormatInt(r.Version, 10) + ":" + r.ID }
 
-// Bulk is false for changes that let more through. Those are decided on one
-// at a time.
-func (r wafRule) Bulk() bool { return r.Pending == nil || !r.Pending.Loosens && !r.Pending.Remove }
+// Bulk is false for changes that let more through, and for rules that the log
+// speaks against. Those are decided on one at a time.
+func (r wafRule) Bulk() bool {
+	return !r.Advice.Doubtful() && (r.Pending == nil || !r.Pending.Loosens && !r.Pending.Remove)
+}
 
-func groupWAFRules(list []waf.Rule, changed []string) []wafGroup {
+// groupWAFRules sorts the rules into kinds. advise may return nil.
+func groupWAFRules(list []waf.Rule, changed []string, advise func(waf.Rule) *advice.Advice) []wafGroup {
 	groups := make([]wafGroup, len(wafKinds))
 	for i, k := range wafKinds {
 		groups[i].wafKind = k
@@ -147,11 +152,14 @@ func groupWAFRules(list []waf.Rule, changed []string) []wafGroup {
 			i = len(groups)
 			groups = append(groups, wafGroup{wafKind: wafKind{ID: r.Kind, Title: r.Kind}})
 		}
-		row := wafRule{Rule: r, Changed: slices.Contains(changed, r.ID)}
+		row := wafRule{Rule: r, Changed: slices.Contains(changed, r.ID), Advice: advise(r)}
 		groups[i].Rules = append(groups[i].Rules, row)
 		if row.Bulk() {
 			groups[i].Bulk++
 		}
+	}
+	for _, g := range groups {
+		slices.SortStableFunc(g.Rules, func(a, b wafRule) int { return cmp.Compare(a.Advice.Rank(), b.Advice.Rank()) })
 	}
 	return slices.DeleteFunc(groups, func(g wafGroup) bool { return len(g.Rules) == 0 })
 }
@@ -336,13 +344,22 @@ func (s *Server) wafPage(w http.ResponseWriter, r *http.Request) {
 	}
 	data["CountDecide"], data["CountActive"], data["CountPast"] = len(undecided), len(inForce), len(past)
 	data["Done"], data["Problem"] = wafNotice(q)
+	noAdvice := func(waf.Rule) *advice.Advice { return nil }
+	advise := noAdvice
+	if view == wafDecide && len(undecided) > 0 || view == wafActive && len(inForce) > 0 {
+		log, reading := s.wafView(ctx)
+		data["ReadingLog"] = reading
+		if log != nil {
+			advise = func(r waf.Rule) *advice.Advice { return log.Rule(app.Name, r, s.cfg.now()) }
+		}
+	}
 	switch view {
 	case wafDecide:
-		data["Groups"] = groupWAFRules(undecided, q["again"])
+		data["Groups"] = groupWAFRules(undecided, q["again"], advise)
 	case wafActive:
-		data["Groups"] = groupWAFRules(inForce, nil)
+		data["Groups"] = groupWAFRules(inForce, nil, advise)
 	case wafPast:
-		data["Groups"] = groupWAFRules(past, nil)
+		data["Groups"] = groupWAFRules(past, nil, noAdvice)
 	case wafMap:
 		m, err := api.Map(ctx, app.Name)
 		if err != nil {

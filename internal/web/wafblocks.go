@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/clbi/proxmoxsoc/internal/advice"
 	"github.com/clbi/proxmoxsoc/internal/alert"
 	"github.com/clbi/proxmoxsoc/internal/cloudflare"
 	"github.com/clbi/proxmoxsoc/internal/waf"
@@ -66,7 +67,8 @@ type wafTarget struct {
 	Scope  string // names the target in the form: address, network or path
 	Title  string
 	Detail string
-	Block  *waf.Block // set while the whole target is blocked
+	Advice *advice.Advice // what the WAF's log says; nil if nothing
+	Block  *waf.Block     // set while the whole target is blocked
 	Unsafe string
 	InUse  *pathInUse // set when the operator has to confirm
 }
@@ -146,7 +148,7 @@ func appFor(apps []waf.App, host string) string {
 }
 
 // wafAlertData returns nil if there is nothing in the alert to block.
-func (s *Server) wafAlertData(r *http.Request, a alert.Stored) *wafAlert {
+func (s *Server) wafAlertData(r *http.Request, a alert.Stored, log *advice.View) *wafAlert {
 	api, _ := s.wafConn()
 	d := &wafAlert{Enabled: api != nil, Targets: wafAddressTargets(a.Fields, s.clientIP(r))}
 	host, prefix, hasPath := wafPath(a.Fields)
@@ -183,8 +185,13 @@ func (s *Server) wafAlertData(r *http.Request, a alert.Stored) *wafAlert {
 		return d
 	}
 	for i := range d.Targets {
-		d.Targets[i].Block = waf.Covering(blocks, d.Targets[i].BlockRequest)
+		t := &d.Targets[i]
+		t.Block = waf.Covering(blocks, t.BlockRequest)
+		if t.Block == nil && t.Unsafe == "" {
+			t.Advice = s.targetAdvice(ctx, log, t.BlockRequest)
+		}
 	}
+	slices.SortStableFunc(d.Targets, func(a, b wafTarget) int { return cmp.Compare(a.Advice.Rank(), b.Advice.Rank()) })
 	return d
 }
 

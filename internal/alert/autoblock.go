@@ -20,9 +20,9 @@ type BlockAPI interface {
 	Block(ctx context.Context, r waf.BlockRequest) (waf.Block, error)
 }
 
-// operatorDays is how long an address that someone has used the web interface
+// OperatorDays is how long an address that someone has used the web interface
 // from is never blocked automatically.
-const operatorDays = 30
+const OperatorDays = 30
 
 // Blocker blocks addresses in the WAF for rules that ask for it. It works in
 // the background, so that a slow WAF never holds up ingestion. What became of
@@ -176,9 +176,9 @@ func (b *Blocker) spared(ctx context.Context, network netip.Prefix) (string, err
 			}
 		}
 	}
-	own, err := b.Alerts.IsOperator(ctx, network, time.Now().AddDate(0, 0, -operatorDays))
+	own, err := b.Alerts.IsOperator(ctx, network, time.Now().AddDate(0, 0, -OperatorDays))
 	if own {
-		return fmt.Sprintf("Someone has been signed in to socd from it in the last %d days.", operatorDays), nil
+		return fmt.Sprintf("Someone has been signed in to socd from it in the last %d days.", OperatorDays), nil
 	}
 	return "", err
 }
@@ -298,7 +298,7 @@ func (s *Store) FailPendingBlocks(ctx context.Context) error {
 // SawOperator remembers that someone signed in uses the web interface from an
 // address, so that it is not blocked automatically.
 func (s *Store) SawOperator(ctx context.Context, addr netip.Addr, at time.Time) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM operators WHERE seen < ?`, at.AddDate(0, 0, -operatorDays).UnixNano()); err != nil {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM operators WHERE seen < ?`, at.AddDate(0, 0, -OperatorDays).UnixNano()); err != nil {
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO operators(network, seen) VALUES (?, ?)
