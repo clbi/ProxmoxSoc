@@ -222,6 +222,26 @@ Under varje app står när socd senast tog emot ett anrop till den från WAF:en,
 
 Under **WAF → Blocked addresses** spärrar du en adress eller ett nät i alla appar på en gång, för en viss tid eller tills du tar bort spärren. På ett larm med en adress finns samma sak som knappar, bredvid förslagen till Cloudflare: en för adressen och, om den är publik, en för nätet runt den (/24 för IPv4, /64 för IPv6). Har larmet dessutom `vhost` och `uri` går det att spärra allt som börjar med sökvägen, till exempel `/.env`, i den app som värdnamnet hör till. Använder besökare redan en adress under sökvägen visar socd vilken, och spärrar först när du bekräftar. Sökvägar kräver en WAF byggd från `b4edce5` eller senare. Även privata adresser går att spärra, till exempel en smittad dator i det egna nätet, men inte adressen du själv surfar från.
 
+#### Råd från loggen
+
+socd håller förslagen mot de senaste sju dagarna av WAF:ens logg och märker dem **recommended** eller **be careful**, med siffrorna bakom. Det gäller spärrarna på ett larm, också de till Cloudflare, och de inlärda reglerna på WAF-sidan. Rekommenderade förslag visas först. Råden ändrar inget på egen hand.
+
+| Förslag | recommended | be careful |
+|---|---|---|
+| Adress | den attackerar eller skannar och gör inte mycket annat. Kommer den tillbaka flera dagar föreslås sju dagars spärr | den använder apparna som en vanlig besökare, eller någon har varit inloggad i socd från den |
+| Nät | minst tre adresser i nätet attackerar, och ingen ser ut som en vanlig besökare | vanliga besökare finns i samma nät |
+| Sökväg | minst två adresser har frågat efter den, och ingen ser ut att använda den | vanliga besökare får svar där. För Cloudflare räknas alla appar, eftersom regeln gäller hela zonen |
+| Ny regel för metod, okänd sökväg eller åtkomst | den hade inte stoppat någon vanlig besökare, med minst tre dagars logg, 20 anrop och tre besökare | den hade stoppat anrop som appen svarade på. Rådet visar vilka |
+| Ny regel för okända fält | aldrig | sidan kan delas som länk, och tillägg som `?utm_source=` skulle ge 403 |
+| Regel i bruk | ändringen släpper in besökare som nekas i dag | den nekar minst två adresser som inte gjort något annat misstänkt |
+
+- Kräver `syslog.access_log: all` i waf.yaml. Utan den syns bara det som WAF:en reagerat på.
+- Loggen har inga frågesträngar eller värden, så regler för typer och gränser får inget råd.
+- En regel märkt **be careful** kan inte kryssas i, bara avgöras för sig.
+- Sökvägar som `/.env`, `/.git` och `/wp-login.php` räknas som skanning även om appen svarar 200. Kör du WordPress eller PHP bakom WAF:en blir råden därför fel.
+
+#### Anslut
+
 Anslut under **WAF → Connection**:
 
 WAF:en måste vara byggd från commit `7c28932` (2026-12-23) eller senare. Äldre versioner avvisar beslut där socd anger vem som är inloggad.

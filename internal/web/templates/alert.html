@@ -49,6 +49,7 @@
 </section>
 {{end}}
 
+{{if .ReadingLog}}<p class="muted small" role="status">socd is still reading the WAF's log. Reload the page in a while to see what the log says about each suggestion.</p>{{end}}
 {{with .WAF}}
 <section class="card cf" id="waf">
   <div class="card-head"><h2>WAF</h2>{{if .Enabled}}<a class="muted small" href="/waf/blocks">Everything blocked</a>{{else}}<span class="muted">not connected</span>{{end}}</div>
@@ -62,6 +63,7 @@
         <b>{{.Title}}</b>
         {{if .Block}}<span class="muted">{{if ne .Block.Target .Target}}Blocked through {{.Block.Target}}{{else}}Blocked{{end}} in {{with .Block.App}}{{.}}{{else}}all apps{{end}} {{if .Block.ExpiresAt.IsZero}}until it is removed{{else}}until {{ts .Block.ExpiresAt}}{{end}}. {{.Block.Refused}} {{plural .Block.Refused "request" "requests"}} refused.</span>
         {{else}}<span class="muted">{{.Detail}}</span>{{end}}
+        {{with .Advice}}{{template "advice" .}}{{end}}
         {{with .Unsafe}}<span class="warn">{{.}}</span>{{end}}
         {{with .InUse}}<span class="warn" role="alert">Not blocked yet, since visitors use it. The WAF says: {{visible .Message}}</span>{{end}}
       </div>
@@ -79,8 +81,8 @@
         <input type="hidden" name="force" value="1">
         <a class="btn" href="/alerts/{{$.Alert.ID}}#waf">Cancel</a> <button class="primary">Block anyway</button>
         {{else}}
-        {{if $.WAF.Enabled}}{{template "wafperiod"}}{{end}}
-        <button class="primary"{{if or .Unsafe (not $.WAF.Enabled)}} disabled{{end}}>Block in the WAF</button>
+        {{if $.WAF.Enabled}}{{template "wafperiod" .Advice}}{{end}}
+        <button{{if not .Advice.Doubtful}} class="primary"{{end}}{{if or .Unsafe (not $.WAF.Enabled)}} disabled{{end}}>Block in the WAF</button>
         {{end}}
       </form>
       {{end}}
@@ -104,6 +106,7 @@
         <b>{{.Title}}</b>
         <span class="muted">{{.Detail}}</span>
         {{if .Expression}}<code>{{.Expression}}</code>{{end}}
+        {{with .Advice}}{{template "advice" .}}{{end}}
         {{if .Unsafe}}<span class="warn">{{.Unsafe}}</span>{{end}}
       </div>
       {{if .Active}}
@@ -113,7 +116,7 @@
       {{else}}
       <form method="post" action="/alerts/{{$.Alert.ID}}/cloudflare" class="inline">
         <input type="hidden" name="key" value="{{.Key}}">
-        <button class="primary"{{if or .Unsafe (not $.CF.Enabled)}} disabled{{end}}>Push to Cloudflare</button>
+        <button{{if not .Advice.Doubtful}} class="primary"{{end}}{{if or .Unsafe (not $.CF.Enabled)}} disabled{{end}}>Push to Cloudflare</button>
       </form>
       {{end}}
     </li>

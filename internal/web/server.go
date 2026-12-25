@@ -91,6 +91,7 @@ type Server struct {
 	waf      wafState
 	seen     seenOperators
 	traffic  trafficCache
+	wafLog   wafLog
 	tpl      map[string]*template.Template
 	mux      *http.ServeMux
 }
@@ -215,7 +216,7 @@ var funcs = template.FuncMap{
 func (s *Server) parseTemplates() error {
 	pages := []string{"login", "dashboard", "alerts", "alert", "rules", "rule", "search", "passkeys", "cloudflare", "map", "waf", "wafblocks", "wafsettings"}
 	for _, p := range pages {
-		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/wafperiod.html", "templates/"+p+".html")
+		t, err := template.New("layout.html").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/worldmap.html", "templates/wafperiod.html", "templates/advice.html", "templates/"+p+".html")
 		if err != nil {
 			return fmt.Errorf("web: template %s: %w", p, err)
 		}
@@ -651,7 +652,8 @@ func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int,
 			Host: host, Since: a.Time.Add(-10 * time.Minute), Until: a.Time.Add(2 * time.Minute), Limit: 50,
 		})
 	}
-	cf, err := s.cloudflareData(r.Context(), r, a)
+	log, reading := s.wafAdviceFor(r.Context(), a)
+	cf, err := s.cloudflareData(r.Context(), r, a, log)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -661,7 +663,7 @@ func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int,
 		s.fail(w, err)
 		return
 	}
-	wa := s.wafAlertData(r, a)
+	wa := s.wafAlertData(r, a, log)
 	if wa != nil && inUse != nil {
 		for i := range wa.Targets {
 			if wa.Targets[i].Scope == "path" {
@@ -672,7 +674,7 @@ func (s *Server) renderAlert(w http.ResponseWriter, r *http.Request, status int,
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 	}
-	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": wa, "Auto": auto})
+	s.render(w, "alert", map[string]any{"Alert": a, "Fields": sortedFields(a.Fields), "Around": around, "CF": cf, "WAF": wa, "Auto": auto, "ReadingLog": reading})
 }
 
 func (s *Server) alertStatus(w http.ResponseWriter, r *http.Request) {
