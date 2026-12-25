@@ -237,6 +237,7 @@ socd håller förslagen mot de senaste sju dagarna av WAF:ens logg och märker d
 
 - Kräver `syslog.access_log: all` i waf.yaml. Utan den syns bara det som WAF:en reagerat på.
 - Loggen har inga frågesträngar eller värden, så regler för typer och gränser får inget råd.
+- Den som frågat efter tio eller fler olika sidor som inte finns räknas aldrig som vanlig besökare.
 - En regel märkt **be careful** kan inte kryssas i, bara avgöras för sig.
 - Sökvägar som `/.env`, `/.git` och `/wp-login.php` räknas som skanning även om appen svarar 200. Kör du WordPress eller PHP bakom WAF:en blir råden därför fel.
 

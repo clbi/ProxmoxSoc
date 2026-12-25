@@ -147,10 +147,14 @@ func (v *visitor) hostile() bool {
 	return len(v.probes) >= 3 || v.bad() >= 3 && v.answered <= v.bad()
 }
 
+// scanMissing is how many different missing pages it takes to look like a scan,
+// as in the alert rule on 404s.
+const scanMissing = 10
+
 // regular visitors use the apps so much that a few odd requests are more
 // likely to be mistakes than attacks.
 func (v *visitor) regular() bool {
-	return !v.hostile() && v.answered >= 20 && v.answered >= 4*v.bad()
+	return !v.hostile() && len(v.missing) < scanMissing && v.answered >= 20 && v.answered >= 4*v.bad()
 }
 
 // ordinary visitors have been answered and give no reason for suspicion.

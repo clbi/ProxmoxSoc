@@ -90,6 +90,20 @@ func TestAddress(t *testing.T) {
 	}
 }
 
+// Someone who is answered a lot but also looks for many pages that do not exist
+// is neither cleared nor condemned.
+func TestAddressManyMissing(t *testing.T) {
+	l := newLog()
+	for i := range 9 {
+		l.request("198.51.100.9", "GET", fmt.Sprintf("/old%d", i), 404, 2)
+	}
+	l.request("198.51.100.9", "GET", "/", 200, 65)
+	a := netip.MustParseAddr("198.51.100.9")
+	check(t, "nine", l.View().Address(a), Careful, "9 pages that do not exist")
+	l.request("198.51.100.9", "GET", "/old9", 404, 1)
+	check(t, "ten", l.View().Address(a), "", "10 pages that do not exist", "65 ordinary answers")
+}
+
 func TestNetwork(t *testing.T) {
 	l := newLog()
 	n := netip.MustParsePrefix("203.0.113.0/24")
